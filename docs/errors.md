@@ -1133,7 +1133,7 @@ Failed to resolve POI: POI not available for deployment at current epoch start b
 
 **Solution**
 
-This error typically indicates a subgraph deployment that is too far behind the chain head to resolve a valid POI for closing the allocation. To successfully resolve the POI and close the allocation you'll need to wait for the index node to sync the deployment enough to generate a POI for the current epoch start block. If you do not want to wait to sync you may choose to forfeit indexing rewards for the allocation by force closing it with a 0 POI by creating an unallocate or reallocate action item: `graph indexer actions queue unallocate/reallocate <deployment-id> <allocation-id> 0 true`.
+This error typically indicates a subgraph deployment that is too far behind the chain head to resolve a valid POI for closing the allocation. To successfully resolve the POI and close the allocation you'll need to wait for the index node to sync the deployment enough to generate a POI for the current epoch start block. If you do not want to wait to sync you may choose to forfeit indexing rewards for the allocation by force closing it with a 0 POI by creating an unallocate action item: `graph indexer actions queue unallocate <deployment-id> <allocation-id> 0 true`.
 
 ## IE068
 
@@ -1187,10 +1187,10 @@ Failed to execute batch transaction on the staking contract.
 
 **Description**
 
-The indexer agent submits approved actions (e.g. allocate, unallocate,
-reallocate) to the staking contract as a single batched transaction. This
-error is reported when that batched transaction fails to execute. The
-underlying error returned by the contract call is included in the logs.
+The indexer agent submits approved actions (e.g. allocate, unallocate) to the
+staking contract as a single batched transaction. This error is reported when
+that batched transaction fails to execute. The underlying error returned by
+the contract call is included in the logs.
 
 **Solution**
 
@@ -1441,11 +1441,10 @@ Indexer not registered in the Subgraph Service.
 
 **Description**
 
-This is a Graph Horizon error. When opening or reallocating an allocation
-under Horizon, the agent checks that the indexer is registered with the
-Subgraph Service (has a non-empty service URL). This error is thrown
-automatically when the indexer is not yet registered, to give clearer feedback
-during the transition period.
+This is a Graph Horizon error. When opening an allocation under Horizon, the
+agent checks that the indexer is registered with the Subgraph Service (has a
+non-empty service URL). This error is thrown automatically when the indexer is
+not yet registered, to give clearer feedback during the transition period.
 
 **Solution**
 
