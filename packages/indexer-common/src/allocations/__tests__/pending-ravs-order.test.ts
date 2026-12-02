@@ -2,7 +2,6 @@
 // entry point is the compiled ./dist bundle. Going through the package would test
 // whatever was last built instead of the code in this working tree.
 import { defineQueryFeeModels, QueryFeeModels } from '../../query-fees/models'
-import { TapCollector } from '../tap-collector'
 import { GraphTallyCollector } from '../graph-tally-collector'
 import { PaymentsEscrowAccounts } from '../horizon-escrow-accounts'
 import {
@@ -55,13 +54,6 @@ const SERVICE_PROVIDER = toAddress('0000000000000000000000000000000000000002')
 
 // Values are deliberately inserted out of order so a passing assertion cannot be
 // explained by Postgres happening to return rows in insertion order.
-const V1_RAVS = [
-  { allocationId: toAddress('1111111111111111111111111111111111111111'), value: 5n },
-  { allocationId: toAddress('2222222222222222222222222222222222222222'), value: 100n },
-  { allocationId: toAddress('3333333333333333333333333333333333333333'), value: 1n },
-  { allocationId: toAddress('4444444444444444444444444444444444444444'), value: 50n },
-]
-
 const V2_RAVS = [
   { collectionId: `0x${'a'.repeat(64)}`, value: 7n },
   { collectionId: `0x${'b'.repeat(64)}`, value: 900n },
@@ -92,33 +84,7 @@ beforeEach(async () => {
 })
 
 describe('pendingRAVs ordering', () => {
-  test('TAPv1 returns pending RAVs ordered by value, highest first', async () => {
-    // Arrange
-    for (const { allocationId, value } of V1_RAVS) {
-      await queryFeeModels.receiptAggregateVouchers.create({
-        allocationId,
-        senderAddress: PAYER,
-        signature: SIGNATURE,
-        timestampNs: 1n,
-        valueAggregate: value,
-        last: true,
-        final: false,
-        redeemedAt: null,
-      })
-    }
-    const collector: TapCollector = Object.assign(Object.create(TapCollector.prototype), {
-      logger,
-      models: queryFeeModels,
-    })
-
-    // Act
-    const ravs = await collector['pendingRAVs']()
-
-    // Assert
-    expect(ravs.map((rav) => rav.valueAggregate)).toEqual([100n, 50n, 5n, 1n])
-  })
-
-  test('TAPv2 returns pending RAVs ordered by value, highest first', async () => {
+  test('returns pending RAVs ordered by value, highest first', async () => {
     // Arrange
     for (const { collectionId, value } of V2_RAVS) {
       await queryFeeModels.receiptAggregateVouchersV2.create({
@@ -147,46 +113,9 @@ describe('pendingRAVs ordering', () => {
     expect(ravs.map((rav) => rav.valueAggregate)).toEqual([900n, 42n, 7n, 3n])
   })
 
-  test('TAPv1 ordering surfaces high value RAVs from beyond a full batch', async () => {
+  test('ordering surfaces high value RAVs from beyond a full batch', async () => {
     // Arrange: 1,000 dust RAVs that would fill the batch on their own, plus one
     // valuable RAV inserted last so insertion order alone would exclude it.
-    await queryFeeModels.receiptAggregateVouchers.bulkCreate(
-      Array.from({ length: 1000 }, (_, i) => ({
-        allocationId: toAddress(i.toString(16).padStart(40, '0')),
-        senderAddress: PAYER,
-        signature: SIGNATURE,
-        timestampNs: 1n,
-        valueAggregate: 1n,
-        last: true,
-        final: false,
-        redeemedAt: null,
-      })),
-    )
-    await queryFeeModels.receiptAggregateVouchers.create({
-      allocationId: toAddress('ffffffffffffffffffffffffffffffffffffffff'),
-      senderAddress: PAYER,
-      signature: SIGNATURE,
-      timestampNs: 1n,
-      valueAggregate: 10n ** 21n, // 1,000 GRT
-      last: true,
-      final: false,
-      redeemedAt: null,
-    })
-    const collector: TapCollector = Object.assign(Object.create(TapCollector.prototype), {
-      logger,
-      models: queryFeeModels,
-    })
-
-    // Act
-    const ravs = await collector['pendingRAVs']()
-
-    // Assert
-    expect(ravs).toHaveLength(1000)
-    expect(ravs[0].valueAggregate).toEqual(10n ** 21n)
-  })
-
-  test('TAPv2 ordering surfaces high value RAVs from beyond a full batch', async () => {
-    // Arrange
     await queryFeeModels.receiptAggregateVouchersV2.bulkCreate(
       Array.from({ length: 1000 }, (_, i) => ({
         collectionId: `0x${i.toString(16).padStart(64, '0')}`,
@@ -266,53 +195,63 @@ describe('pendingRAVs ordering', () => {
     expect(response._meta.block.hash).toEqual('pinned-block')
   })
 
-  test('pendingRAVs excludes final and non-last RAVs regardless of value', async () => {
-    // Arrange
-    await queryFeeModels.receiptAggregateVouchers.create({
-      allocationId: V1_RAVS[0].allocationId,
-      senderAddress: PAYER,
+  test('pendingRAVs excludes final RAVs but keeps non-last ones', async () => {
+    // Arrange: finalized RAVs are done and must never be reconciled again, however
+    // valuable. Non-last RAVs stay in scope because collection on long lived
+    // allocations is continuous and every open RAV is a candidate.
+    await queryFeeModels.receiptAggregateVouchersV2.create({
+      collectionId: V2_RAVS[0].collectionId,
+      payer: PAYER,
+      dataService: DATA_SERVICE,
+      serviceProvider: SERVICE_PROVIDER,
       signature: SIGNATURE,
+      metadata: '0x',
       timestampNs: 1n,
       valueAggregate: 10n ** 21n,
       last: true,
       final: true, // already finalized
       redeemedAt: null,
     })
-    await queryFeeModels.receiptAggregateVouchers.create({
-      allocationId: V1_RAVS[1].allocationId,
-      senderAddress: PAYER,
+    await queryFeeModels.receiptAggregateVouchersV2.create({
+      collectionId: V2_RAVS[1].collectionId,
+      payer: PAYER,
+      dataService: DATA_SERVICE,
+      serviceProvider: SERVICE_PROVIDER,
       signature: SIGNATURE,
+      metadata: '0x',
       timestampNs: 1n,
-      valueAggregate: 10n ** 21n,
-      last: false, // superseded by a newer RAV
+      valueAggregate: 42n,
+      last: false, // superseded, but still open
       final: false,
       redeemedAt: null,
     })
-    await queryFeeModels.receiptAggregateVouchers.create({
-      allocationId: V1_RAVS[2].allocationId,
-      senderAddress: PAYER,
+    await queryFeeModels.receiptAggregateVouchersV2.create({
+      collectionId: V2_RAVS[2].collectionId,
+      payer: PAYER,
+      dataService: DATA_SERVICE,
+      serviceProvider: SERVICE_PROVIDER,
       signature: SIGNATURE,
+      metadata: '0x',
       timestampNs: 1n,
       valueAggregate: 5n,
       last: true,
       final: false,
       redeemedAt: null,
     })
-    const collector: TapCollector = Object.assign(Object.create(TapCollector.prototype), {
-      logger,
-      models: queryFeeModels,
-    })
+    const collector: GraphTallyCollector = Object.assign(
+      Object.create(GraphTallyCollector.prototype),
+      { logger, models: queryFeeModels },
+    )
 
     // Act
     const ravs = await collector['pendingRAVs']()
 
     // Assert
-    expect(ravs).toHaveLength(1)
-    expect(ravs[0].valueAggregate).toEqual(5n)
+    expect(ravs.map((rav) => rav.valueAggregate)).toEqual([42n, 5n])
   })
 })
 
-describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (version) => {
+describe('bounded reconciliation progress', () => {
   const makeFixture = async (count: number) => {
     const address = (n: number) => toAddress(n.toString(16).padStart(40, '0'))
     const shared = {
@@ -323,55 +262,33 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
       final: false,
       redeemedAt: null,
     }
-    if (version === 'v1') {
-      await queryFeeModels.receiptAggregateVouchers.bulkCreate(
-        Array.from({ length: count }, (_, i) => ({
-          ...shared,
-          allocationId: address(Math.floor(i / 4)),
-          senderAddress: address(i % 4),
-        })),
-      )
-    } else {
-      await queryFeeModels.receiptAggregateVouchersV2.bulkCreate(
-        Array.from({ length: count }, (_, i) => ({
-          ...shared,
-          collectionId: `0x${Math.floor(i / 64)
-            .toString(16)
-            .padStart(64, '0')}`,
-          payer: address(Math.floor(i / 16) % 4),
-          serviceProvider: address(Math.floor(i / 4) % 4),
-          dataService: address(i % 4),
-          metadata: '0x',
-        })),
-      )
-    }
-    const collector =
-      version === 'v1'
-        ? Object.assign(Object.create(TapCollector.prototype) as TapCollector, {
-            logger,
-            models: queryFeeModels,
-            finalityTime: 1000,
-          })
-        : Object.assign(
-            Object.create(GraphTallyCollector.prototype) as GraphTallyCollector,
-            {
-              logger,
-              models: queryFeeModels,
-              finalityTime: 1000,
-              contracts: { GraphTallyCollector: { target: address(0xc0) } },
-              networkSubgraph: {},
-              indexerAddress: address(0x1d),
-            },
-          )
+    await queryFeeModels.receiptAggregateVouchersV2.bulkCreate(
+      Array.from({ length: count }, (_, i) => ({
+        ...shared,
+        collectionId: `0x${Math.floor(i / 64)
+          .toString(16)
+          .padStart(64, '0')}`,
+        payer: address(Math.floor(i / 16) % 4),
+        serviceProvider: address(Math.floor(i / 4) % 4),
+        dataService: address(i % 4),
+        metadata: '0x',
+      })),
+    )
+    const collector = Object.assign(
+      Object.create(GraphTallyCollector.prototype) as GraphTallyCollector,
+      {
+        logger,
+        models: queryFeeModels,
+        finalityTime: 1000,
+        contracts: { GraphTallyCollector: { target: address(0xc0) } },
+        networkSubgraph: {},
+        indexerAddress: address(0x1d),
+      },
+    )
     mockTokensCollected([])
-    const model =
-      version === 'v1'
-        ? queryFeeModels.receiptAggregateVouchers
-        : queryFeeModels.receiptAggregateVouchersV2
+    const model = queryFeeModels.receiptAggregateVouchersV2
     const key = (rav) =>
-      version === 'v1'
-        ? `${rav.allocationId}-${rav.senderAddress}`.toLowerCase()
-        : `${rav.collectionId}-${rav.payer}-${rav.serviceProvider}-${rav.dataService}`.toLowerCase()
+      `${rav.collectionId}-${rav.payer}-${rav.serviceProvider}-${rav.dataService}`.toLowerCase()
     return { collector, model, key }
   }
 
@@ -478,16 +395,9 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
         tapSubgraph: { query } as unknown as SubgraphClient,
         networkSubgraph: { query } as unknown as SubgraphClient,
       })
-      const pending =
-        version === 'v1'
-          ? (collector as TapCollector).findTransactionsForRavs(
-              rows as unknown as Parameters<TapCollector['findTransactionsForRavs']>[0],
-            )
-          : (collector as GraphTallyCollector).findTransactionsForRavs(
-              rows as unknown as Parameters<
-                GraphTallyCollector['findTransactionsForRavs']
-              >[0],
-            )
+      const pending = collector.findTransactionsForRavs(
+        rows as unknown as Parameters<GraphTallyCollector['findTransactionsForRavs']>[0],
+      )
       if (mode !== 'stable') {
         await expect(pending).rejects.toThrow()
         return
@@ -554,16 +464,9 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
         _meta: { block: { timestamp: 200, hash: 'block' } },
       }),
     })
-    const eligible =
-      version === 'v1'
-        ? await (collector as TapCollector)['filterAndUpdateRavs'](
-            last as Parameters<TapCollector['markRavsInTransactionsAsRedeemed']>[1],
-          )
-        : await (collector as GraphTallyCollector)['filterAndUpdateRavs'](
-            last as Parameters<
-              GraphTallyCollector['markRavsInTransactionsAsRedeemed']
-            >[1],
-          )
+    const eligible = await collector['filterAndUpdateRavs'](
+      last as Parameters<GraphTallyCollector['markRavsInTransactionsAsRedeemed']>[1],
+    )
     expect(eligible).toHaveLength(1002)
   })
 
@@ -581,16 +484,9 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
     })
     const reload = jest.spyOn(model, 'findAll')
     try {
-      const pending =
-        version === 'v1'
-          ? (collector as TapCollector)['filterAndUpdateRavs'](
-              rows as Parameters<TapCollector['markRavsInTransactionsAsRedeemed']>[1],
-            )
-          : (collector as GraphTallyCollector)['filterAndUpdateRavs'](
-              rows as Parameters<
-                GraphTallyCollector['markRavsInTransactionsAsRedeemed']
-              >[1],
-            )
+      const pending = collector['filterAndUpdateRavs'](
+        rows as Parameters<GraphTallyCollector['markRavsInTransactionsAsRedeemed']>[1],
+      )
       await expect(pending).rejects.toBe(failure)
       expect(finalize).not.toHaveBeenCalled()
       expect(reload).not.toHaveBeenCalled()
@@ -603,36 +499,21 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
     const { collector } = await makeFixture(1)
     const rows = await collector['pendingRAVs']()
     const row = rows[0]
-    const response =
-      version === 'v1'
-        ? {
-            transactions: [
-              {
-                id: 'tx',
-                allocationID: row['allocationId'],
-                sender: { id: row['senderAddress'] },
-                timestamp: 100,
-              },
-            ],
-            _meta: { block: { timestamp: 200, hash: 'block' } },
-          }
-        : {
-            paymentsEscrowTransactions: [
-              {
-                id: 'tx',
-                allocationId: `0x${row['collectionId'].slice(-40)}`,
-                payer: { id: row['payer'] },
-                timestamp: 100,
-              },
-            ],
-            _meta: { block: { timestamp: 200, hash: 'block' } },
-          }
-    if (version === 'v2') {
-      // Fully collected on chain, so the observed transaction settles the RAV.
-      mockTokensCollected([
-        { payer: row['payer'], collectionId: row['collectionId'], tokens: 7n },
-      ])
+    const response = {
+      paymentsEscrowTransactions: [
+        {
+          id: 'tx',
+          allocationId: `0x${row['collectionId'].slice(-40)}`,
+          payer: { id: row['payer'] },
+          timestamp: 100,
+        },
+      ],
+      _meta: { block: { timestamp: 200, hash: 'block' } },
     }
+    // Fully collected on chain, so the observed transaction settles the RAV.
+    mockTokensCollected([
+      { payer: row['payer'], collectionId: row['collectionId'], tokens: 7n },
+    ])
     let release!: () => void
     let started!: () => void
     const gate = new Promise<void>((resolve) => {
@@ -654,16 +535,9 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
     })
     // Call through the real reconciliation and real PostgreSQL update. The gate
     // controls the write, not a timer or a guessed scheduling delay.
-    const pending =
-      version === 'v1'
-        ? (collector as TapCollector)['filterAndUpdateRavs'](
-            rows as Parameters<TapCollector['markRavsInTransactionsAsRedeemed']>[1],
-          )
-        : (collector as GraphTallyCollector)['filterAndUpdateRavs'](
-            rows as Parameters<
-              GraphTallyCollector['markRavsInTransactionsAsRedeemed']
-            >[1],
-          )
+    const pending = collector['filterAndUpdateRavs'](
+      rows as Parameters<GraphTallyCollector['markRavsInTransactionsAsRedeemed']>[1],
+    )
     try {
       await entered
       expect(finalize).not.toHaveBeenCalled()
@@ -671,12 +545,13 @@ describe.each(['v1', 'v2'] as const)('%s bounded reconciliation progress', (vers
       release()
       await pending
     }
-    expect(await pending).toHaveLength(0)
-    const options = { where: { redeemedAt: { [Op.ne]: null } } }
+    const eligible = await pending
+    expect(eligible).toHaveLength(1)
+    expect(eligible[0].redeemedAt).not.toBeNull()
     expect(
-      await (version === 'v1'
-        ? queryFeeModels.receiptAggregateVouchers.count(options)
-        : queryFeeModels.receiptAggregateVouchersV2.count(options)),
+      await queryFeeModels.receiptAggregateVouchersV2.count({
+        where: { redeemedAt: { [Op.ne]: null } },
+      }),
     ).toBe(1)
   })
 })

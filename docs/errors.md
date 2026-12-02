@@ -1133,7 +1133,7 @@ Failed to resolve POI: POI not available for deployment at current epoch start b
 
 **Solution**
 
-This error typically indicates a subgraph deployment that is too far behind the chain head to resolve a valid POI for closing the allocation. To successfully resolve the POI and close the allocation you'll need to wait for the index node to sync the deployment enough to generate a POI for the current epoch start block. If you do not want to wait to sync you may choose to forfeit indexing rewards for the allocation by force closing it with a 0 POI by creating an unallocate or reallocate action item: `graph indexer actions queue unallocate/reallocate <deployment-id> <allocation-id> 0 true`.
+This error typically indicates a subgraph deployment that is too far behind the chain head to resolve a valid POI for closing the allocation. To successfully resolve the POI and close the allocation you'll need to wait for the index node to sync the deployment enough to generate a POI for the current epoch start block. If you do not want to wait to sync you may choose to forfeit indexing rewards for the allocation by force closing it with a 0 POI by creating an unallocate action item: `graph indexer actions queue unallocate <deployment-id> <allocation-id> 0 true`.
 
 ## IE068
 
@@ -1187,10 +1187,10 @@ Failed to execute batch transaction on the staking contract.
 
 **Description**
 
-The indexer agent submits approved actions (e.g. allocate, unallocate,
-reallocate) to the staking contract as a single batched transaction. This
-error is reported when that batched transaction fails to execute. The
-underlying error returned by the contract call is included in the logs.
+The indexer agent submits approved actions (e.g. allocate, unallocate) to the
+staking contract as a single batched transaction. This error is reported when
+that batched transaction fails to execute. The underlying error returned by
+the contract call is included in the logs.
 
 **Solution**
 
@@ -1441,11 +1441,10 @@ Indexer not registered in the Subgraph Service.
 
 **Description**
 
-This is a Graph Horizon error. When opening or reallocating an allocation
-under Horizon, the agent checks that the indexer is registered with the
-Subgraph Service (has a non-empty service URL). This error is thrown
-automatically when the indexer is not yet registered, to give clearer feedback
-during the transition period.
+This is a Graph Horizon error. When opening an allocation under Horizon, the
+agent checks that the indexer is registered with the Subgraph Service (has a
+non-empty service URL). This error is thrown automatically when the indexer is
+not yet registered, to give clearer feedback during the transition period.
 
 **Solution**
 
@@ -1525,20 +1524,12 @@ retry.
 
 **Summary**
 
-Failed to reallocate: indexer is overallocated.
+Failed to collect indexing rewards: indexer not eligible for rewards.
 
 **Description**
 
-This is a Graph Horizon error. It is reported on reallocate paths when the
-indexer is over-allocated on the Subgraph Service. In this situation the
-`collect` step would automatically close the existing allocation while the new
-allocation is rejected, leaving the indexer with no allocation on the
-deployment. To prevent that, the agent checks for over-allocation first and
-aborts the reallocation. The error message includes the amount (in GRT) by
-which the indexer is over-allocated.
+The `collect` call for indexing rewards reverted because the indexer is currently ineligible for rewards, as determined by the rewards eligibility oracle. The revert happens at gas estimation, so no transaction is broadcast and no gas is spent; the indexer agent does not retry within the call, but the reconciliation loop will attempt the collect again on a later cycle.
 
 **Solution**
 
-Close the allocation directly with `graph indexer allocations close`, which
-handles over-allocation gracefully and still collects rewards, or add provision
-tokens to reduce the over-allocation before retrying the reallocate action.
+No operator action is required if ineligibility is expected to clear: once the indexer becomes eligible again, a subsequent collect will succeed and the rewards remain claimable until the allocation goes stale. If the indexer is unexpectedly ineligible, investigate the rewards eligibility oracle status for this indexer address. The allocation can also still be closed without collecting rewards by presenting a zero POI (`0x0`).
