@@ -236,6 +236,49 @@ describe('DipsManager', () => {
         allocationManager,
         pendingRcaModel,
       )
+      // Pending proposals here count as signed by an agreement manager; the signer
+      // check itself is covered in accept-proposals.test.ts
+      jest
+        .spyOn(
+          dipsManager as unknown as { deploysEarly: () => Promise<boolean> },
+          'deploysEarly',
+        )
+        .mockResolvedValue(true)
+    })
+
+    test('waits for the on-chain offer before creating a rule for an untrusted proposal', async () => {
+      jest
+        .spyOn(
+          dipsManager as unknown as { deploysEarly: () => Promise<boolean> },
+          'deploysEarly',
+        )
+        .mockResolvedValue(false)
+      network.networkMonitor.subgraphDeployment = jest
+        .fn()
+        .mockResolvedValue(mockSubgraphDeployment(testDeploymentId))
+      jest
+        .spyOn(dipsManager.pendingRcaConsumer!, 'getPendingProposals')
+        .mockResolvedValue([
+          {
+            id: testAgreementId,
+            status: 'pending',
+            createdAt: new Date(),
+            subgraphDeploymentId: new SubgraphDeploymentID(testDeploymentId),
+            deadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
+            endsAt: BigInt(Math.floor(Date.now() / 1000) + 7 * 24 * 3600),
+            minSecondsPerCollection: 60,
+            maxSecondsPerCollection: 3600,
+            // Remaining fields are not consulted by ensureAgreementRules; cast to satisfy the type.
+          } as never,
+        ])
+      setCollectableAgreements([])
+
+      await dipsManager.ensureAgreementRules()
+
+      const rules = await managementModels.IndexingRule.findAll({
+        where: { identifier: testDeploymentId },
+      })
+      expect(rules).toHaveLength(0)
     })
 
     test('creates DIPS indexing rule for a pending RCA proposal', async () => {
