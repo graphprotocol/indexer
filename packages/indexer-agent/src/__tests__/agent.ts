@@ -908,7 +908,10 @@ describe('identifyExpiringAllocations', () => {
     },
   }
 
-  function decisionWithLifetime(allocationLifetime?: number) {
+  function decisionWithLifetime(
+    allocationLifetime?: number,
+    decisionBasis = IndexingDecisionBasis.DIPS,
+  ) {
     return new AllocationDecision(
       deployment,
       {
@@ -916,7 +919,7 @@ describe('identifyExpiringAllocations', () => {
         identifierType: SubgraphIdentifierType.DEPLOYMENT,
         allocationAmount: '1000',
         allocationLifetime,
-        decisionBasis: IndexingDecisionBasis.DIPS,
+        decisionBasis,
       } as IndexingRuleAttributes,
       true,
       ActivationCriteria.SIGNAL_THRESHOLD,
@@ -928,13 +931,14 @@ describe('identifyExpiringAllocations', () => {
     epoch: number,
     allocationLifetime?: number,
     target: Allocation = allocation,
+    decisionBasis = IndexingDecisionBasis.DIPS,
   ) {
     const agent = Object.create(Agent.prototype)
     agent.logger = mockLogger
     return agent.identifyExpiringAllocations(
       mockLogger,
       [target],
-      decisionWithLifetime(allocationLifetime),
+      decisionWithLifetime(allocationLifetime, decisionBasis),
       epoch,
       maxAllocationDuration,
       network,
@@ -948,6 +952,18 @@ describe('identifyExpiringAllocations', () => {
     expect(
       await expiringAt(lastPresentedPoiEpoch + maxAllocationDuration, 40),
     ).toEqual([allocation])
+  })
+
+  test('caps a hand-set rule lifetime the same way', async () => {
+    const epoch = lastPresentedPoiEpoch + maxAllocationDuration
+    for (const basis of [
+      IndexingDecisionBasis.RULES,
+      IndexingDecisionBasis.ALWAYS,
+    ]) {
+      expect(await expiringAt(epoch, 40, allocation, basis)).toEqual([
+        allocation,
+      ])
+    }
   })
 
   test('keeps a rule lifetime shorter than the staleness limit', async () => {
