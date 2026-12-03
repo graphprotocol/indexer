@@ -388,6 +388,22 @@ export const start = {
         required: false,
         group: 'Indexing Fees ("DIPs")',
       })
+      .option('dips-early-indexing-payers', {
+        description:
+          'Payers whose proposals deploy their subgraph before the on-chain offer, as proposals ' +
+          'signed by an agreement manager do. Counts only when the payer authorized the signer ' +
+          'on the RecurringCollector. Separate addresses with spaces or commas.',
+        type: 'string',
+        array: true,
+        default: [],
+        required: false,
+        // An environment variable arrives as 1 string, so split it into addresses
+        coerce: (payers: string[]): string[] =>
+          payers
+            .flatMap(entry => entry.split(/[\s,]+/))
+            .filter(payer => payer !== ''),
+        group: 'Indexing Fees ("DIPs")',
+      })
       .check(argv => {
         if (
           !argv['network-subgraph-endpoint'] &&
@@ -469,6 +485,7 @@ export async function createNetworkSpecification(
     dipsCollectionTarget: argv.dipsCollectionTarget,
     dipsCollectionSlippage: argv.dipsCollectionSlippage,
     dipsAcceptanceInterval: argv.dipsAcceptanceInterval,
+    dipsEarlyIndexingPayers: argv.dipsEarlyIndexingPayers,
   }
 
   const transactionMonitoring = {
