@@ -14,7 +14,7 @@ export interface DecodedRcaProposal {
   // Derived from (payer, dataService, serviceProvider, deadline, nonce).
   agreementId: string
 
-  // Decoded from signed_payload (via toolshed). Signature is required to be empty.
+  // Decoded from signed_payload (via toolshed)
   payer: string
   serviceProvider: string
   dataService: string
@@ -27,6 +27,9 @@ export interface DecodedRcaProposal {
   conditions: bigint
   nonce: bigint
   metadata: string
+  // EIP-712 signature over the RCA by whoever sent the proposal. The on-chain
+  // accept passes an empty signature instead, since acceptance is offer-based.
+  signature: string
 
   // Decoded from metadata (via toolshed)
   subgraphDeploymentId: SubgraphDeploymentID

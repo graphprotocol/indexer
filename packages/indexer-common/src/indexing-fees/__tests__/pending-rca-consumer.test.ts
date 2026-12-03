@@ -220,7 +220,7 @@ describe('PendingRcaConsumer', () => {
       expect(proposals[1].tokensPerSecond).toBe(200n)
     })
 
-    test('ignores a non-empty signer signature and decodes the proposal', async () => {
+    test('keeps the signer signature and decodes the proposal', async () => {
       const signedPayload = encodeTestPayload({
         signature: '0xdeadbeef',
         tokensPerSecond: 150n,
@@ -243,6 +243,7 @@ describe('PendingRcaConsumer', () => {
       expect(proposals).toHaveLength(1)
       expect(proposals[0].id).toBe('signed-uuid')
       expect(proposals[0].tokensPerSecond).toBe(150n)
+      expect(proposals[0].signature).toBe('0xdeadbeef')
       expect(model.update).not.toHaveBeenCalled()
     })
   })

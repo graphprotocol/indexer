@@ -1,3 +1,4 @@
+import { ethers } from 'ethers'
 import { createLogger, Logger, SubgraphDeploymentID } from '@graphprotocol/common-ts'
 import { DipsManager } from '../dips'
 import { PendingRcaConsumer } from '../pending-rca-consumer'
@@ -25,6 +26,12 @@ beforeAll(() => {
 const TEST_DEPLOYMENT_BYTES32 =
   '0x0100000000000000000000000000000000000000000000000000000000000000'
 
+// The mock RecurringCollector.hashRCA returns this, so it is what a proposal's sender signs
+const RCA_HASH = '0x' + 'aa'.repeat(32)
+const manager = new ethers.Wallet('0x' + '11'.repeat(32))
+const stranger = new ethers.Wallet('0x' + '22'.repeat(32))
+const signedBy = (wallet: ethers.Wallet) => wallet.signingKey.sign(RCA_HASH).serialized
+
 function createMockProposal(
   overrides: Partial<DecodedRcaProposal> = {},
 ): DecodedRcaProposal {
@@ -49,6 +56,7 @@ function createMockProposal(
     conditions: 0n,
     nonce: 42n,
     metadata: '0x',
+    signature: signedBy(manager),
     subgraphDeploymentId: deployment,
     tokensPerSecond: 1000n,
     tokensPerEntityPerSecond: 50n,
@@ -759,5 +767,111 @@ describe('DipsManager.acceptPendingProposals', () => {
       expect(consumer.markAccepted).toHaveBeenCalledWith('proposal-a')
       expect(consumer.markRejected).not.toHaveBeenCalled()
     })
+  })
+})
+
+// Answers the role-holder query with `managers` and the offer query with the offer state
+function routeSubgraphQueries(
+  network: Network,
+  opts: { managers?: string[]; rolesFail?: boolean; offerPresent: boolean },
+) {
+  ;(network.indexingPaymentsSubgraph!.query as jest.Mock).mockImplementation(
+    async (doc: unknown) => {
+      const body =
+        (doc as { loc?: { source?: { body?: string } } })?.loc?.source?.body ?? ''
+      if (body.includes('roleAssignments')) {
+        if (opts.rolesFail) {
+          return { error: new Error('subgraph unavailable') }
+        }
+        return {
+          data: {
+            roleAssignments: (opts.managers ?? []).map((account, i) => ({
+              id: String(i),
+              account: account.toLowerCase(),
+            })),
+          },
+        }
+      }
+      return { data: { offer: opts.offerPresent ? { offerHash: RCA_HASH } : null } }
+    },
+  )
+}
+
+describe('deploying before the on-chain offer', () => {
+  test('deploys a proposal signed by an agreement manager before its offer lands', async () => {
+    const proposal = createMockProposal({ signature: signedBy(manager) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [manager.address], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(models.IndexingRule.upsert).toHaveBeenCalled()
+    expect(network.transactionManager.executeTransaction).not.toHaveBeenCalled()
+  })
+
+  test('waits for the offer before deploying a proposal signed by anyone else', async () => {
+    const proposal = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [manager.address], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
+    expect(consumer.markRejected).not.toHaveBeenCalled()
+  })
+
+  test('deploys a proposal signed by anyone else once its offer lands, before accepting', async () => {
+    const proposal = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [manager.address], offerPresent: true })
+    ;(network.transactionManager.executeTransaction as jest.Mock).mockResolvedValue({
+      hash: '0xtx',
+      status: 1,
+    })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([createMockAllocation()])
+
+    const upsertOrder = (models.IndexingRule.upsert as jest.Mock).mock
+      .invocationCallOrder[0]
+    const executeOrder = (network.transactionManager.executeTransaction as jest.Mock).mock
+      .invocationCallOrder[0]
+    expect(upsertOrder).toBeDefined()
+    expect(upsertOrder).toBeLessThan(executeOrder)
+    expect(consumer.markAccepted).toHaveBeenCalledWith(proposal.id)
+  })
+
+  test('waits for the offer when the agreement manager roles cannot be read', async () => {
+    const proposal = createMockProposal({ signature: signedBy(manager) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { rolesFail: true, offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
+  })
+
+  test('waits for the offer when the signature does not recover a signer', async () => {
+    const proposal = createMockProposal({ signature: '0x' })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [manager.address], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
   })
 })

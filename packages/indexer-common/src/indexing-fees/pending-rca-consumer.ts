@@ -74,8 +74,8 @@ export class PendingRcaConsumer {
   }
 
   // Returns the decoded proposal, or throws on a malformed payload (the caller
-  // skip-logs those, leaving the row pending). An embedded signer signature is
-  // ignored — acceptance is offer-based, so the agent has no use for it.
+  // skip-logs those, leaving the row pending). The signature is kept so the agent
+  // can tell who sent the proposal; the offer-based on-chain accept does not use it.
   private async decodeRow(row: PendingRcaProposal): Promise<DecodedRcaProposal | null> {
     const signedPayload = new Uint8Array(row.signed_payload)
     const signedRca = decodeSignedRCA(signedPayload)
@@ -112,6 +112,7 @@ export class PendingRcaConsumer {
       conditions: rca.conditions,
       nonce: rca.nonce,
       metadata: rca.metadata,
+      signature: signedRca.signature,
 
       subgraphDeploymentId: new SubgraphDeploymentID(metadata.subgraphDeploymentId),
       tokensPerSecond: terms.tokensPerSecond,
