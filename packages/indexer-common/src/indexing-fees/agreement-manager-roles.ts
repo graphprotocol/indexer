@@ -23,6 +23,8 @@ const ROLE_HOLDERS_QUERY = gql`
 const ROLE_PAGE_SIZE = 1000
 const REFRESH_INTERVAL_MS = 5 * 60_000
 const RETRY_AFTER_FAILURE_MS = 30_000
+// Past this age the last list read is not trusted, so a revoked manager stops counting
+const MAX_HOLDERS_AGE_MS = 15 * 60_000
 
 interface RoleAssignment {
   id: string
@@ -34,6 +36,7 @@ interface RoleAssignment {
 export class AgreementManagerRoles {
   private holders: Set<string> | undefined
   private nextRefreshAt = 0
+  private lastReadAt = 0
 
   constructor(
     private subgraph: SubgraphClient,
@@ -45,21 +48,27 @@ export class AgreementManagerRoles {
     if (Date.now() >= this.nextRefreshAt) {
       await this.refresh()
     }
-    return this.holders?.has(address.toLowerCase()) ?? false
+    if (!this.holders || Date.now() - this.lastReadAt > MAX_HOLDERS_AGE_MS) {
+      return false
+    }
+    return this.holders.has(address.toLowerCase())
   }
 
   private async refresh(): Promise<void> {
     try {
       this.holders = await this.fetchHolders()
+      this.lastReadAt = Date.now()
       this.nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS
     } catch (error) {
-      // Keep the last holders read; until a first read succeeds, nobody is a manager
+      // Keep the last holders read until they age out; before any read, nobody is a manager
       this.nextRefreshAt = Date.now() + RETRY_AFTER_FAILURE_MS
       this.logger.warn(
         'Could not read agreement manager roles from the indexing payments subgraph',
         {
           error: error instanceof Error ? error.message : String(error),
-          usingLastKnownHolders: this.holders !== undefined,
+          usingLastKnownHolders:
+            this.holders !== undefined &&
+            Date.now() - this.lastReadAt <= MAX_HOLDERS_AGE_MS,
         },
       )
     }

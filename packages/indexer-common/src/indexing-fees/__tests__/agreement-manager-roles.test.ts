@@ -78,15 +78,18 @@ describe('AgreementManagerRoles', () => {
     expect(query).toHaveBeenCalledTimes(2)
   })
 
-  test('keeps the last holders it read when a refresh fails', async () => {
-    const { subgraph } = subgraphAnswering(holders([MANAGER]), {
-      error: new Error('subgraph unavailable'),
-    })
+  test('keeps the last holders it read when a refresh fails, for a while', async () => {
+    const failure = { error: new Error('subgraph unavailable') }
+    const { subgraph } = subgraphAnswering(holders([MANAGER]), failure, failure)
     const roles = new AgreementManagerRoles(subgraph, logger)
 
     await roles.isManager(MANAGER)
     now += 10 * 60_000
     expect(await roles.isManager(MANAGER)).toBe(true)
+
+    // A list this old may still name a manager whose role was revoked since
+    now += 10 * 60_000
+    expect(await roles.isManager(MANAGER)).toBe(false)
   })
 
   test('trusts nobody until the holders have been read', async () => {
