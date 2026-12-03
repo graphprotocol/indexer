@@ -105,6 +105,9 @@ export class DipsManager {
       subgraphAgreementIds,
       deployments,
     } = await this.getDipsTargetDeployments()
+    // Cleanup counts a pending proposal only if it would get a rule now, so an untrusted
+    // proposal can't keep alive a rule an ended agreement left behind
+    const keptByPending = new Set<string>()
 
     this.logger.debug(
       `Ensuring DIPS indexing rules: ${fromPendingProposals.length} pending, ` +
@@ -135,6 +138,7 @@ export class DipsManager {
         // processProposal deploys it once its on-chain offer appears
         continue
       }
+      keptByPending.add(deploymentId.bytes32)
       await this.upsertDipsRuleFor(deploymentId, {
         maxCollectionSeconds: Math.max(
           Number(proposal.minSecondsPerCollection),
@@ -218,10 +222,16 @@ export class DipsManager {
       }
     }
 
-    // Drop DIPS rules whose deployment is in none of the target sets (pending,
+    // Drop DIPS rules whose deployment is in none of the target sets (pending and trusted,
     // local accepted, or active on the subgraph). A freshly accepted agreement
     // stays via its accepted row until the subgraph indexes it, so it's not reaped.
-    const targetSet = new Set(deployments.map((d) => d.bytes32))
+    const targetSet = new Set([
+      ...keptByPending,
+      ...fromAcceptedProposals.map((p) => p.subgraphDeploymentId.bytes32),
+      ...fromActiveAgreements.map(
+        (a) => new SubgraphDeploymentID(a.subgraphDeploymentId).bytes32,
+      ),
+    ])
     const dipsRules = await this.models.IndexingRule.findAll({
       where: {
         identifierType: SubgraphIdentifierType.DEPLOYMENT,
