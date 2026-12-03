@@ -1009,16 +1009,19 @@ describe('deploying early for payers the indexer trusts', () => {
   })
 
   test('has graph-node index the subgraph, matching the payer whatever its letter case', async () => {
-    const mixedCasePayer = ethers.getAddress('0xabcdef0000000000000000000000000000000001')
+    const checksummedPayer = ethers.getAddress(
+      '0xabcdef0000000000000000000000000000000001',
+    )
     const proposal = createMockProposal({
-      payer: mixedCasePayer.toLowerCase(),
+      payer: checksummedPayer,
       signature: signedBy(stranger),
     })
     const consumer = createMockConsumer([proposal])
     const models = createMockModels()
     const network = createMockNetwork()
+    // Upper case on the list and checksum case in the proposal, so both sides must be folded
     network.specification.indexerOptions.dipsEarlyIndexingPayers = [
-      toAddress(mixedCasePayer),
+      ('0x' + checksummedPayer.slice(2).toUpperCase()) as ReturnType<typeof toAddress>,
     ]
     ;(
       network.contracts.RecurringCollector.isAuthorized as unknown as jest.Mock
