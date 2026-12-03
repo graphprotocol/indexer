@@ -774,12 +774,22 @@ describe('DipsManager.acceptPendingProposals', () => {
 // Answers the role-holder query with `managers` and the offer query with the offer state
 function routeSubgraphQueries(
   network: Network,
-  opts: { managers?: string[]; rolesFail?: boolean; offerPresent: boolean },
+  opts: {
+    managers?: string[]
+    rolesFail?: boolean
+    offerPresent: boolean
+    subgraphFresh?: boolean
+  },
 ) {
   ;(network.indexingPaymentsSubgraph!.query as jest.Mock).mockImplementation(
     async (doc: unknown) => {
       const body =
         (doc as { loc?: { source?: { body?: string } } })?.loc?.source?.body ?? ''
+      if (opts.subgraphFresh && body.includes('_meta')) {
+        return {
+          data: { _meta: { block: { timestamp: Math.floor(Date.now() / 1000) } } },
+        }
+      }
       if (body.includes('roleAssignments')) {
         if (opts.rolesFail) {
           return { error: new Error('subgraph unavailable') }
@@ -801,6 +811,43 @@ function routeSubgraphQueries(
 // The graph-node mock createDipsManager hands the manager
 const graphNodeEnsure = (dm: DipsManager) =>
   (dm as unknown as { graphNode: { ensure: jest.Mock } }).graphNode.ensure
+
+describe('cleaning up DIPS rules', () => {
+  // A rule an earlier agreement on the test deployment left behind; that agreement has ended
+  const leftoverRule = {
+    id: 7,
+    identifier: new SubgraphDeploymentID(TEST_DEPLOYMENT_BYTES32).ipfsHash,
+    identifierType: SubgraphIdentifierType.DEPLOYMENT,
+    decisionBasis: IndexingDecisionBasis.DIPS,
+  }
+
+  async function cleanUpWhilePendingProposalSignedBy(wallet: ethers.Wallet) {
+    const proposal = createMockProposal({ signature: signedBy(wallet) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    ;(models.IndexingRule.findAll as jest.Mock).mockResolvedValue([leftoverRule])
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, {
+      managers: [manager.address],
+      offerPresent: false,
+      subgraphFresh: true,
+    })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.ensureAgreementRules()
+    return models
+  }
+
+  test('removes the rule when the only pending proposal is untrusted', async () => {
+    const models = await cleanUpWhilePendingProposalSignedBy(stranger)
+    expect(models.IndexingRule.destroy).toHaveBeenCalledWith({ where: { id: 7 } })
+  })
+
+  test('keeps the rule while a proposal from an agreement manager is pending', async () => {
+    const models = await cleanUpWhilePendingProposalSignedBy(manager)
+    expect(models.IndexingRule.destroy).not.toHaveBeenCalled()
+  })
+})
 
 describe('deploying before the on-chain offer', () => {
   const OTHER_DEPLOYMENT_BYTES32 =
