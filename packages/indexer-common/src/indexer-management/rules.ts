@@ -68,13 +68,16 @@ export class RulesManager {
           network,
         )
         if (!isValid) {
-          logger.warn(`Invalid rule allocation lifetime. Indexing rewards at risk!`, {
-            maxLifetime: maxSuggestedLifetime,
-            ruleId: rule.id,
-            ruleIdentifier: rule.identifier,
-            ruleAllocationAmount: rule.allocationAmount,
-            ruleAllocationLifetime: rule.allocationLifetime,
-          })
+          logger.info(
+            `Rule allocation lifetime exceeds the POI staleness limit; POIs will be presented at the limit instead`,
+            {
+              maxLifetime: maxSuggestedLifetime,
+              ruleId: rule.id,
+              ruleIdentifier: rule.identifier,
+              ruleAllocationAmount: rule.allocationAmount,
+              ruleAllocationLifetime: rule.allocationLifetime,
+            },
+          )
         }
       }
     })
@@ -127,9 +130,9 @@ export const upsertIndexingRule = async (
     },
   )
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-  return updatedRule!
-}
-
+// Reject a lifetime past the POI staleness limit up front: the agent caps it at the limit for
+// staked allocations anyway. 0-stake allocations are exempt, since the contract never closes
+// them as stale.
 // Enforce max allocation lifetime for Horizon
 // This is to prevent indexing rewards from being automatically forefited due to a too long allocation lifetime
 // Previously this was not enforced onchain, but anyone could force close expired allocations
