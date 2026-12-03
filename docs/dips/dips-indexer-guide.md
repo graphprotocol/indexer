@@ -69,7 +69,7 @@ Set the following options. Each has an `INDEXER_AGENT_`-prefixed environment var
 | `--dips-collection-target` | no | `50` | Where in the collection window to collect, as a percentage (1–90). See [Tuning](#tuning). |
 | `--dips-collection-slippage` | no | `1` | Maximum tolerated shortfall per collection, as a percentage (0–100). See [Tuning](#tuning). |
 | `--dips-acceptance-interval` | no | `5` | Seconds between polls of the dedicated proposal-acceptance loop. |
-| `--dips-early-indexing-payers` | no | none | Payers whose proposals start indexing before their on-chain offer, as proposals signed by an agreement manager do. Counts only when the payer authorized the signer on the RecurringCollector. |
+| `--dips-early-indexing-payers` | no | none | Payers whose proposals start indexing before their on-chain offer, as proposals signed by an agreement manager do. Counts only when the payer authorized the signer on the RecurringCollector. Separate addresses with spaces or commas. |
 
 At minimum, set `--enable-dips true` and one of the indexing-payments subgraph options. With DIPS enabled but no subgraph configured, the agent refuses to start.
 

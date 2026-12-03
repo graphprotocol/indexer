@@ -1,6 +1,12 @@
 import axios from 'axios'
+import yargs from 'yargs'
+import { getAddress } from 'ethers'
 import { createLogger } from '@graphprotocol/common-ts'
-import { AgentOptions, createNetworkSpecification } from '../commands/start'
+import {
+  AgentOptions,
+  createNetworkSpecification,
+  start,
+} from '../commands/start'
 
 // The settings an agent configured with flags needs, with DIPS left off
 const baseArgv = {
@@ -77,5 +83,69 @@ describe('createNetworkSpecification', () => {
   test('trusts no extra payers by default', async () => {
     const spec = await createSpec(baseArgv)
     expect(spec.indexerOptions.dipsEarlyIndexingPayers).toEqual([])
+  })
+})
+
+describe('the payers trusted for early deploys, as parsed from flags', () => {
+  const payerA = getAddress('0xabcdef0000000000000000000000000000000001')
+  const payerB = getAddress('0xabcdef0000000000000000000000000000000002')
+  const ENV_VAR = 'INDEXER_AGENT_DIPS_EARLY_INDEXING_PAYERS'
+
+  // Parses the way the agent binary does, environment variables included
+  const parse = (flags: string[] = []): AgentOptions =>
+    start
+      .builder(
+        yargs([
+          '--network-provider=http://rpc.test',
+          `--mnemonic=${baseArgv.mnemonic}`,
+          `--indexer-address=${baseArgv.indexerAddress}`,
+          '--public-indexer-url=http://indexer.test',
+          '--epoch-subgraph-endpoint=http://graph-node.test/subgraphs/epoch',
+          '--network-subgraph-endpoint=http://graph-node.test/subgraphs/network',
+          '--gateway-endpoint=http://gateway.test',
+          '--postgres-host=localhost',
+          '--postgres-database=indexer',
+          '--graph-node-query-endpoint=http://graph-node.test:8000',
+          '--graph-node-status-endpoint=http://graph-node.test:8030/graphql',
+          '--graph-node-admin-endpoint=http://graph-node.test:8020',
+          ...flags,
+        ]).env('INDEXER_AGENT'),
+      )
+      .exitProcess(false)
+      .parseSync() as AgentOptions
+
+  afterEach(() => {
+    delete process.env[ENV_VAR]
+  })
+
+  test('splits a list given in the environment variable', async () => {
+    process.env[ENV_VAR] = `${payerA} ${payerB}`
+    const argv = parse()
+    expect(argv.dipsEarlyIndexingPayers).toEqual([payerA, payerB])
+
+    jest
+      .spyOn(axios, 'post')
+      .mockResolvedValue({ status: 200, data: { result: '0x66eee' } })
+    const spec = await createNetworkSpecification(argv, logger)
+    jest.restoreAllMocks()
+    expect(spec.indexerOptions.dipsEarlyIndexingPayers).toEqual([
+      payerA,
+      payerB,
+    ])
+  })
+
+  test('accepts commas between payers', () => {
+    process.env[ENV_VAR] = `${payerA},${payerB}`
+    expect(parse().dipsEarlyIndexingPayers).toEqual([payerA, payerB])
+    delete process.env[ENV_VAR]
+    expect(
+      parse(['--dips-early-indexing-payers', `${payerA},${payerB}`])
+        .dipsEarlyIndexingPayers,
+    ).toEqual([payerA, payerB])
+  })
+
+  test('reads an empty environment variable as no payers', () => {
+    process.env[ENV_VAR] = ''
+    expect(parse().dipsEarlyIndexingPayers).toEqual([])
   })
 })

@@ -392,11 +392,16 @@ export const start = {
         description:
           'Payers whose proposals deploy their subgraph before the on-chain offer, as proposals ' +
           'signed by an agreement manager do. Counts only when the payer authorized the signer ' +
-          'on the RecurringCollector.',
+          'on the RecurringCollector. Separate addresses with spaces or commas.',
         type: 'string',
         array: true,
         default: [],
         required: false,
+        // An environment variable arrives as 1 string, so split it into addresses
+        coerce: (payers: string[]): string[] =>
+          payers
+            .flatMap(entry => entry.split(/[\s,]+/))
+            .filter(payer => payer !== ''),
         group: 'Indexing Fees ("DIPs")',
       })
       .check(argv => {
