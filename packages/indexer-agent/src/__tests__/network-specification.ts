@@ -43,15 +43,21 @@ describe('createNetworkSpecification', () => {
       ...baseArgv,
       indexingPaymentsSubgraphEndpoint: url,
     })
-    expect(spec.subgraphs.indexingPaymentsSubgraph?.url).toEqual(url)
+    expect(spec.subgraphs.indexingPaymentsSubgraph).toEqual({
+      url,
+      deployment: undefined,
+    })
   })
 
   test('keeps the indexing payments subgraph when only its deployment is set', async () => {
+    const deployment = 'QmTXzATwNfgGVukV1fX2T6xw9f6LAYRVWpsdXyRWzUR2H9'
     const spec = await createSpec({
       ...baseArgv,
-      indexingPaymentsSubgraphDeployment:
-        'QmTXzATwNfgGVukV1fX2T6xw9f6LAYRVWpsdXyRWzUR2H9',
+      indexingPaymentsSubgraphDeployment: deployment,
     })
-    expect(spec.subgraphs.indexingPaymentsSubgraph?.deployment).toBeDefined()
+    expect(spec.subgraphs.indexingPaymentsSubgraph).toEqual({
+      deployment,
+      url: undefined,
+    })
   })
 })
