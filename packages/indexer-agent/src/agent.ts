@@ -1037,10 +1037,18 @@ export class Agent {
     })
     let expiredAllocations = activeAllocations.filter(
       (allocation: Allocation) => {
-        const desiredAllocationLifetime = deploymentAllocationDecision.ruleMatch
-          .rule?.allocationLifetime
-          ? deploymentAllocationDecision.ruleMatch.rule.allocationLifetime
-          : maxAllocationDuration
+        // A rule can ask for a longer gap between POIs than the staleness limit allows,
+        // such as a DIPS rule built from the payer's collection window. Cap it for staked
+        // allocations; the contract never closes a 0-stake allocation as stale.
+        const ruleLifetime =
+          deploymentAllocationDecision.ruleMatch.rule?.allocationLifetime
+        let desiredAllocationLifetime = ruleLifetime || maxAllocationDuration
+        if (allocation.allocatedTokens > 0n) {
+          desiredAllocationLifetime = Math.min(
+            desiredAllocationLifetime,
+            maxAllocationDuration,
+          )
+        }
 
         const lastCollectedEpoch =
           allocation.lastPresentedPoiEpoch ?? allocation.createdAtEpoch
