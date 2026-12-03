@@ -896,6 +896,7 @@ describe('identifyExpiringAllocations', () => {
     subgraphDeployment: { id: deployment, ipfsHash: deployment.ipfsHash },
     createdAtEpoch: 90,
     lastPresentedPoiEpoch,
+    allocatedTokens: 1000n,
   } as unknown as Allocation
 
   const network = {
@@ -923,12 +924,16 @@ describe('identifyExpiringAllocations', () => {
     )
   }
 
-  async function expiringAt(epoch: number, allocationLifetime?: number) {
+  async function expiringAt(
+    epoch: number,
+    allocationLifetime?: number,
+    target: Allocation = allocation,
+  ) {
     const agent = Object.create(Agent.prototype)
     agent.logger = mockLogger
     return agent.identifyExpiringAllocations(
       mockLogger,
-      [allocation],
+      [target],
       decisionWithLifetime(allocationLifetime),
       epoch,
       maxAllocationDuration,
@@ -949,6 +954,21 @@ describe('identifyExpiringAllocations', () => {
     expect(await expiringAt(lastPresentedPoiEpoch + 9, 10)).toEqual([])
     expect(await expiringAt(lastPresentedPoiEpoch + 10, 10)).toEqual([
       allocation,
+    ])
+  })
+
+  test('keeps the rule lifetime for an allocation with no stake', async () => {
+    // The contract refuses to close a 0-stake allocation as stale, and it earns no rewards
+    const noStake = { ...allocation, allocatedTokens: 0n } as Allocation
+    expect(
+      await expiringAt(
+        lastPresentedPoiEpoch + maxAllocationDuration,
+        40,
+        noStake,
+      ),
+    ).toEqual([])
+    expect(await expiringAt(lastPresentedPoiEpoch + 40, 40, noStake)).toEqual([
+      noStake,
     ])
   })
 
