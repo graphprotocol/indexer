@@ -871,3 +871,93 @@ describe('reconcileDeployments indexing-payments carve-out wiring', () => {
     ).resolves.not.toThrow()
   })
 })
+
+describe('identifyExpiringAllocations', () => {
+  const deployment = new SubgraphDeploymentID(
+    'QmXZiV6S13ha6QXq4dmaM3TB4CHcDxBMvGexSNu9Kc28EH',
+  )
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const mockLogger: any = {
+    child: jest.fn().mockReturnThis(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+    trace: jest.fn(),
+  }
+
+  // The longest gap between POIs the agent allows, from the contract's staleness limit
+  const maxAllocationDuration = 27
+  const lastPresentedPoiEpoch = 100
+
+  const allocation = {
+    id: '0x0000000000000000000000000000000000000001',
+    subgraphDeployment: { id: deployment, ipfsHash: deployment.ipfsHash },
+    createdAtEpoch: 90,
+    lastPresentedPoiEpoch,
+  } as unknown as Allocation
+
+  const network = {
+    specification: { networkIdentifier: 'eip155:42161' },
+    contracts: {
+      SubgraphService: {
+        getAllocation: jest.fn().mockResolvedValue({ closedAt: 0n }),
+      },
+    },
+  }
+
+  function decisionWithLifetime(allocationLifetime?: number) {
+    return new AllocationDecision(
+      deployment,
+      {
+        identifier: deployment.ipfsHash,
+        identifierType: SubgraphIdentifierType.DEPLOYMENT,
+        allocationAmount: '1000',
+        allocationLifetime,
+        decisionBasis: IndexingDecisionBasis.DIPS,
+      } as IndexingRuleAttributes,
+      true,
+      ActivationCriteria.SIGNAL_THRESHOLD,
+      'eip155:42161',
+    )
+  }
+
+  async function expiringAt(epoch: number, allocationLifetime?: number) {
+    const agent = Object.create(Agent.prototype)
+    agent.logger = mockLogger
+    return agent.identifyExpiringAllocations(
+      mockLogger,
+      [allocation],
+      decisionWithLifetime(allocationLifetime),
+      epoch,
+      maxAllocationDuration,
+      network,
+    )
+  }
+
+  test('presents a POI within the staleness limit when the rule lifetime is longer', async () => {
+    expect(
+      await expiringAt(lastPresentedPoiEpoch + maxAllocationDuration - 1, 40),
+    ).toEqual([])
+    expect(
+      await expiringAt(lastPresentedPoiEpoch + maxAllocationDuration, 40),
+    ).toEqual([allocation])
+  })
+
+  test('keeps a rule lifetime shorter than the staleness limit', async () => {
+    expect(await expiringAt(lastPresentedPoiEpoch + 9, 10)).toEqual([])
+    expect(await expiringAt(lastPresentedPoiEpoch + 10, 10)).toEqual([
+      allocation,
+    ])
+  })
+
+  test('uses the staleness limit when the rule has no lifetime', async () => {
+    expect(
+      await expiringAt(lastPresentedPoiEpoch + maxAllocationDuration - 1),
+    ).toEqual([])
+    expect(
+      await expiringAt(lastPresentedPoiEpoch + maxAllocationDuration),
+    ).toEqual([allocation])
+  })
+})
