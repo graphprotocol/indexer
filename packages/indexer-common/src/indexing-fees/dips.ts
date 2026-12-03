@@ -59,6 +59,8 @@ export class DipsManager {
   declare collectionTracker: CollectionTracker
   declare offerVerifier: OfferVerifier | null
   declare managerRoles: AgreementManagerRoles | null
+  // Payers the indexer trusts to follow their proposals with an on-chain offer
+  declare earlyIndexingPayers: Set<string>
   // Recovered signer per proposal id; null when the signature recovers nobody
   private proposalSigners = new Map<string, string | null>()
   constructor(
@@ -82,6 +84,11 @@ export class DipsManager {
     this.managerRoles = this.network.indexingPaymentsSubgraph
       ? new AgreementManagerRoles(this.network.indexingPaymentsSubgraph, this.logger)
       : null
+    this.earlyIndexingPayers = new Set(
+      (this.network.specification.indexerOptions.dipsEarlyIndexingPayers ?? []).map(
+        (payer) => payer.toLowerCase(),
+      ),
+    )
   }
   async ensureAgreementRules() {
     if (!this.parent) {
@@ -1134,17 +1141,51 @@ export class DipsManager {
     }
   }
 
-  // Whether to deploy a proposal's subgraph before its on-chain offer appears. Only
-  // proposals signed by an agreement manager are trusted to be followed by an offer.
+  // Whether to deploy a proposal's subgraph before its on-chain offer appears: only when
+  // an agreement manager signed it, or a signer authorized by a payer the indexer trusts.
   private async deploysEarly(
     proposal: DecodedRcaProposal,
     rcaHash?: string,
   ): Promise<boolean> {
-    if (!this.managerRoles) {
+    if (!this.managerRoles && this.earlyIndexingPayers.size === 0) {
       return false
     }
     const signer = await this.proposalSigner(proposal, rcaHash)
-    return signer !== null && (await this.managerRoles.isManager(signer))
+    if (signer === null) {
+      return false
+    }
+    if (this.managerRoles && (await this.managerRoles.isManager(signer))) {
+      return true
+    }
+    return this.signedForTrustedPayer(proposal, signer)
+  }
+
+  // Anyone can name any payer in a proposal, so also require the payer to have authorized
+  // the signer on the RecurringCollector, the rule the contract applies to signed agreements
+  private async signedForTrustedPayer(
+    proposal: DecodedRcaProposal,
+    signer: string,
+  ): Promise<boolean> {
+    if (!this.earlyIndexingPayers.has(proposal.payer.toLowerCase())) {
+      return false
+    }
+    try {
+      return await this.network.contracts.RecurringCollector.isAuthorized(
+        proposal.payer,
+        signer,
+      )
+    } catch (error) {
+      this.logger.warn(
+        'Could not check that the payer authorized the proposal signer; deploying once its offer appears',
+        {
+          proposalId: proposal.id,
+          payer: proposal.payer,
+          signer,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      )
+      return false
+    }
   }
 
   // The RCA hash is the EIP-712 digest the sender signed, so it recovers the sender

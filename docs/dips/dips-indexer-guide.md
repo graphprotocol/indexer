@@ -69,6 +69,7 @@ Set the following options. Each has an `INDEXER_AGENT_`-prefixed environment var
 | `--dips-collection-target` | no | `50` | Where in the collection window to collect, as a percentage (1–90). See [Tuning](#tuning). |
 | `--dips-collection-slippage` | no | `1` | Maximum tolerated shortfall per collection, as a percentage (0–100). See [Tuning](#tuning). |
 | `--dips-acceptance-interval` | no | `5` | Seconds between polls of the dedicated proposal-acceptance loop. |
+| `--dips-early-indexing-payers` | no | none | Payers whose proposals start indexing before their on-chain offer, as proposals signed by an agreement manager do. Counts only when the payer authorized the signer on the RecurringCollector. |
 
 At minimum, set `--enable-dips true` and one of the indexing-payments subgraph options. With DIPS enabled but no subgraph configured, the agent refuses to start.
 
@@ -82,9 +83,9 @@ At minimum, set `--enable-dips true` and one of the indexing-payments subgraph o
 
 Once enabled, DIPS work runs in two places:
 
-- A **dedicated acceptance loop** polls for queued proposals every `--dips-acceptance-interval` seconds (default `5`). For each proposal it checks the deadline, verifies the on-chain offer, and accepts on-chain. A proposal signed by an agreement manager has its subgraph deployed as soon as it arrives; any other proposal's subgraph is deployed once its offer appears on chain. If an allocation already exists for the deployment it is reused; otherwise the agent opens a new allocation and accepts in a single transaction.
+- A **dedicated acceptance loop** polls for queued proposals every `--dips-acceptance-interval` seconds (default `5`). For each proposal it checks the deadline, verifies the on-chain offer, and accepts on-chain. A proposal signed by an agreement manager, or by a signer that a payer in `--dips-early-indexing-payers` authorized, has its subgraph deployed as soon as it arrives; any other proposal's subgraph is deployed once its offer appears on chain. If an allocation already exists for the deployment it is reused; otherwise the agent opens a new allocation and accepts in a single transaction.
 - The **main reconciliation cycle** handles the rest:
-  - **Ensures indexing rules** — creates a `dips` rule for every deployment with an active agreement or a pending proposal signed by an agreement manager, and removes rules for deployments no longer covered.
+  - **Ensures indexing rules**: creates a `dips` rule for every deployment with an active agreement or a pending proposal that is deployed early, and removes rules for deployments no longer covered.
   - **Collects payments** — for each active agreement due within its collection window, it submits an on-chain collection with a POI and the deployment's entity count, applying the configured slippage limit. The POI references a block on the chain the deployment indexes (its indexed head, minus a small offset), not the protocol chain.
 
 All of this is automatic. The rest of this section covers the few things an indexer controls.

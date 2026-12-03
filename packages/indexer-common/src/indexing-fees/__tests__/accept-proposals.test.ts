@@ -1,5 +1,10 @@
 import { ethers } from 'ethers'
-import { createLogger, Logger, SubgraphDeploymentID } from '@graphprotocol/common-ts'
+import {
+  createLogger,
+  Logger,
+  SubgraphDeploymentID,
+  toAddress,
+} from '@graphprotocol/common-ts'
 import { DipsManager } from '../dips'
 import { PendingRcaConsumer } from '../pending-rca-consumer'
 import { DecodedRcaProposal } from '../types'
@@ -146,6 +151,7 @@ function createMockNetwork() {
       },
       RecurringCollector: {
         hashRCA: jest.fn().mockResolvedValue('0x' + 'aa'.repeat(32)),
+        isAuthorized: jest.fn().mockResolvedValue(false),
       },
     },
     indexingPaymentsSubgraph: {
@@ -924,6 +930,62 @@ describe('deploying before the on-chain offer', () => {
 
     await dm.acceptPendingProposals([])
 
+    expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
+  })
+})
+
+describe('deploying early for payers the indexer trusts', () => {
+  const payer = createMockProposal().payer
+
+  function networkTrustingPayer(authorizedSigner: boolean) {
+    const network = createMockNetwork()
+    network.specification.indexerOptions.dipsEarlyIndexingPayers = [toAddress(payer)]
+    ;(
+      network.contracts.RecurringCollector.isAuthorized as unknown as jest.Mock
+    ).mockResolvedValue(authorizedSigner)
+    routeSubgraphQueries(network, { managers: [], offerPresent: false })
+    return network
+  }
+
+  test('deploys before the offer when a listed payer authorized the signer', async () => {
+    const proposal = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = networkTrustingPayer(true)
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(network.contracts.RecurringCollector.isAuthorized).toHaveBeenCalledWith(
+      payer,
+      stranger.address,
+    )
+    expect(models.IndexingRule.upsert).toHaveBeenCalled()
+  })
+
+  test('waits for the offer when a listed payer did not authorize the signer', async () => {
+    const proposal = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = networkTrustingPayer(false)
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
+  })
+
+  test('waits for the offer when the payer is not on the list', async () => {
+    const proposal = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+
+    expect(network.contracts.RecurringCollector.isAuthorized).not.toHaveBeenCalled()
     expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
   })
 })

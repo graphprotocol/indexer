@@ -60,4 +60,22 @@ describe('createNetworkSpecification', () => {
       url: undefined,
     })
   })
+
+  test('passes the payers trusted for early deploys through to the settings', async () => {
+    const payer = '0xabcdef0000000000000000000000000000000001'
+    const spec = await createSpec({
+      ...baseArgv,
+      dipsEarlyIndexingPayers: [payer],
+    })
+    expect(
+      spec.indexerOptions.dipsEarlyIndexingPayers.map((p: string) =>
+        p.toLowerCase(),
+      ),
+    ).toEqual([payer])
+  })
+
+  test('trusts no extra payers by default', async () => {
+    const spec = await createSpec(baseArgv)
+    expect(spec.indexerOptions.dipsEarlyIndexingPayers).toEqual([])
+  })
 })

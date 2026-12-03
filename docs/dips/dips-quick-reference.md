@@ -15,6 +15,7 @@ Each option has an environment variable equivalent: prefix `INDEXER_AGENT_`, upp
 | `--dips-collection-target` | number (1–90) | `50` | Where inside the agreement's collection window the agent aims to collect, as a percentage. `1` collects as close to `minSecondsPerCollection` as possible (more transactions, earlier payout); `90` collects close to `maxSecondsPerCollection` (fewer transactions, more in-flight earnings). See [Tuning](./dips-indexer-guide.md#tuning). |
 | `--dips-collection-slippage` | number (0–100) | `1` | Maximum slippage the agent will accept on a single collection, as a percentage of the data-service request. If a collection would exceed it, the transaction reverts and the agent throttles retries. See [Tuning](./dips-indexer-guide.md#tuning). |
 | `--dips-acceptance-interval` | number (seconds) | `5` | How often the DIPS proposal-acceptance loop runs. Determines how quickly a freshly-received proposal is accepted on-chain after the indexer-service queues it. |
+| `--dips-early-indexing-payers` | list of addresses | none | Extra payers trusted to follow their proposals with an on-chain offer, so the agent starts indexing before the offer lands. Proposals signed by an agreement manager always get this. A proposal counts only if the payer authorized its signer on the RecurringCollector; anyone can name any payer in a proposal. |
 
 ## Long-lived collection options
 
