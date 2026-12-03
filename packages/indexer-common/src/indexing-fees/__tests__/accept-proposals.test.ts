@@ -988,4 +988,48 @@ describe('deploying early for payers the indexer trusts', () => {
     expect(network.contracts.RecurringCollector.isAuthorized).not.toHaveBeenCalled()
     expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
   })
+
+  test('waits for the offer when the authorization check fails', async () => {
+    const proposal = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = networkTrustingPayer(true)
+    ;(
+      network.contracts.RecurringCollector.isAuthorized as unknown as jest.Mock
+    ).mockRejectedValue(new Error('rpc unavailable'))
+    const dm = createDipsManager(network, models, consumer)
+
+    await dm.acceptPendingProposals([])
+    const deployments = await dm.getActiveDipsDeployments()
+
+    expect(graphNodeEnsure(dm)).not.toHaveBeenCalled()
+    expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
+    expect(consumer.markRejected).not.toHaveBeenCalled()
+    expect(deployments).toEqual([])
+  })
+
+  test('has graph-node index the subgraph, matching the payer whatever its letter case', async () => {
+    const mixedCasePayer = ethers.getAddress('0xabcdef0000000000000000000000000000000001')
+    const proposal = createMockProposal({
+      payer: mixedCasePayer.toLowerCase(),
+      signature: signedBy(stranger),
+    })
+    const consumer = createMockConsumer([proposal])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    network.specification.indexerOptions.dipsEarlyIndexingPayers = [
+      toAddress(mixedCasePayer),
+    ]
+    ;(
+      network.contracts.RecurringCollector.isAuthorized as unknown as jest.Mock
+    ).mockResolvedValue(true)
+    routeSubgraphQueries(network, { managers: [], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    const deployments = await dm.getActiveDipsDeployments()
+
+    expect(deployments.map((d) => d.bytes32)).toEqual([
+      proposal.subgraphDeploymentId.bytes32,
+    ])
+  })
 })
