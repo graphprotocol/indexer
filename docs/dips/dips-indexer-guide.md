@@ -82,9 +82,9 @@ At minimum, set `--enable-dips true` and one of the indexing-payments subgraph o
 
 Once enabled, DIPS work runs in two places:
 
-- A **dedicated acceptance loop** polls for queued proposals every `--dips-acceptance-interval` seconds (default `5`). For each proposal it checks the deadline, verifies the on-chain offer, and accepts on-chain. If an allocation already exists for the deployment it is reused; otherwise the agent opens a new allocation and accepts in a single transaction.
+- A **dedicated acceptance loop** polls for queued proposals every `--dips-acceptance-interval` seconds (default `5`). For each proposal it checks the deadline, verifies the on-chain offer, and accepts on-chain. A proposal signed by an agreement manager has its subgraph deployed as soon as it arrives; any other proposal's subgraph is deployed once its offer appears on chain. If an allocation already exists for the deployment it is reused; otherwise the agent opens a new allocation and accepts in a single transaction.
 - The **main reconciliation cycle** handles the rest:
-  - **Ensures indexing rules** — creates a `dips` rule for every deployment with a pending proposal or active agreement, and removes rules for deployments no longer covered.
+  - **Ensures indexing rules** — creates a `dips` rule for every deployment with an active agreement or a pending proposal signed by an agreement manager, and removes rules for deployments no longer covered.
   - **Collects payments** — for each active agreement due within its collection window, it submits an on-chain collection with a POI and the deployment's entity count, applying the configured slippage limit. The POI references a block on the chain the deployment indexes (its indexed head, minus a small offset), not the protocol chain.
 
 All of this is automatic. The rest of this section covers the few things an indexer controls.
