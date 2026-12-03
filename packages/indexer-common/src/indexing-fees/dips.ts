@@ -1292,9 +1292,40 @@ export class DipsManager {
     }
   }
 
+  // Deployments graph-node should index for DIPS. A pending proposal counts once the agent
+  // has chosen to deploy it: early for a trusted sender, otherwise once its offer led to a rule.
   async getActiveDipsDeployments(): Promise<SubgraphDeploymentID[]> {
-    const { deployments } = await this.getDipsTargetDeployments()
-    return deployments
+    const { fromPendingProposals, fromAcceptedProposals, fromActiveAgreements } =
+      await this.getDipsTargetDeployments()
+    const dipsRules = await this.models.IndexingRule.findAll({
+      where: {
+        identifierType: SubgraphIdentifierType.DEPLOYMENT,
+        decisionBasis: IndexingDecisionBasis.DIPS,
+      },
+    })
+    const ruled = new Set(
+      dipsRules.map((rule) => new SubgraphDeploymentID(rule.identifier).bytes32),
+    )
+
+    const deployments = new Map<string, SubgraphDeploymentID>()
+    const add = (id: SubgraphDeploymentID) => {
+      if (!deployments.has(id.bytes32)) {
+        deployments.set(id.bytes32, id)
+      }
+    }
+    for (const proposal of fromPendingProposals) {
+      const id = proposal.subgraphDeploymentId
+      if (ruled.has(id.bytes32) || (await this.deploysEarly(proposal))) {
+        add(id)
+      }
+    }
+    for (const proposal of fromAcceptedProposals) {
+      add(proposal.subgraphDeploymentId)
+    }
+    for (const agreement of fromActiveAgreements) {
+      add(new SubgraphDeploymentID(agreement.subgraphDeploymentId))
+    }
+    return [...deployments.values()]
   }
   startProposalAcceptanceLoop() {
     if (!this.pendingRcaConsumer) {

@@ -93,6 +93,7 @@ function createMockAllocation(
 function createMockConsumer(proposals: DecodedRcaProposal[] = []) {
   return {
     getPendingProposals: jest.fn().mockResolvedValue(proposals),
+    getAcceptedProposals: jest.fn().mockResolvedValue([]),
     getPendingProposalsForDeployment: jest.fn().mockResolvedValue([]),
     markAccepted: jest.fn().mockResolvedValue(undefined),
     markRejected: jest.fn().mockResolvedValue(undefined),
@@ -797,7 +798,56 @@ function routeSubgraphQueries(
   )
 }
 
+// The graph-node mock createDipsManager hands the manager
+const graphNodeEnsure = (dm: DipsManager) =>
+  (dm as unknown as { graphNode: { ensure: jest.Mock } }).graphNode.ensure
+
 describe('deploying before the on-chain offer', () => {
+  const OTHER_DEPLOYMENT_BYTES32 =
+    '0x0200000000000000000000000000000000000000000000000000000000000000'
+
+  test('keeps an untrusted pending proposal out of the deployments graph-node indexes', async () => {
+    const trusted = createMockProposal({ id: 'trusted', signature: signedBy(manager) })
+    const untrusted = createMockProposal({
+      id: 'untrusted',
+      signature: signedBy(stranger),
+      subgraphDeploymentId: new SubgraphDeploymentID(OTHER_DEPLOYMENT_BYTES32),
+    })
+    const consumer = createMockConsumer([trusted, untrusted])
+    const models = createMockModels()
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [manager.address], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    const deployments = await dm.getActiveDipsDeployments()
+
+    expect(deployments.map((d) => d.bytes32)).toEqual([
+      trusted.subgraphDeploymentId.bytes32,
+    ])
+  })
+
+  test('counts an untrusted pending proposal once its offer led to a DIPS rule', async () => {
+    const untrusted = createMockProposal({ signature: signedBy(stranger) })
+    const consumer = createMockConsumer([untrusted])
+    const models = createMockModels()
+    ;(models.IndexingRule.findAll as jest.Mock).mockResolvedValue([
+      {
+        identifier: untrusted.subgraphDeploymentId.ipfsHash,
+        identifierType: SubgraphIdentifierType.DEPLOYMENT,
+        decisionBasis: IndexingDecisionBasis.DIPS,
+      },
+    ])
+    const network = createMockNetwork()
+    routeSubgraphQueries(network, { managers: [manager.address], offerPresent: false })
+    const dm = createDipsManager(network, models, consumer)
+
+    const deployments = await dm.getActiveDipsDeployments()
+
+    expect(deployments.map((d) => d.bytes32)).toEqual([
+      untrusted.subgraphDeploymentId.bytes32,
+    ])
+  })
+
   test('deploys a proposal signed by an agreement manager before its offer lands', async () => {
     const proposal = createMockProposal({ signature: signedBy(manager) })
     const consumer = createMockConsumer([proposal])
@@ -808,6 +858,7 @@ describe('deploying before the on-chain offer', () => {
 
     await dm.acceptPendingProposals([])
 
+    expect(graphNodeEnsure(dm)).toHaveBeenCalled()
     expect(models.IndexingRule.upsert).toHaveBeenCalled()
     expect(network.transactionManager.executeTransaction).not.toHaveBeenCalled()
   })
@@ -822,6 +873,7 @@ describe('deploying before the on-chain offer', () => {
 
     await dm.acceptPendingProposals([])
 
+    expect(graphNodeEnsure(dm)).not.toHaveBeenCalled()
     expect(models.IndexingRule.upsert).not.toHaveBeenCalled()
     expect(consumer.markRejected).not.toHaveBeenCalled()
   })
