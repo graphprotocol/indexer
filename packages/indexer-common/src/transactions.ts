@@ -7,9 +7,9 @@ import {
   TransactionRequest,
   ContractTransactionResponse,
   TransactionResponse,
-  toUtf8String,
   FeeData,
   Interface,
+  isError,
   Result,
 } from 'ethers'
 import { Eventual, Logger } from '@graphprotocol/common-ts'
@@ -17,6 +17,7 @@ import delay from 'delay'
 import { TransactionMonitoring } from './network-specification'
 import { IndexerError, indexerError, IndexerErrorCode } from './errors'
 import { TransactionConfig, TransactionType } from './types'
+import { tryParseCustomError } from './utils'
 import { SubgraphClient } from './subgraph-client'
 import gql from 'graphql-tag'
 import { sequentialTimerReduce } from './sequential-timer'
@@ -92,6 +93,8 @@ export class TransactionManager {
 
     logger.info(`Sending transaction`, { txConfig })
 
+    let lastError: unknown = undefined
+
     while (pending) {
       if (
         this.specification.maxTransactionAttempts !== 0 &&
@@ -101,7 +104,8 @@ export class TransactionManager {
           txConfig,
         })
         await delay(30000)
-        break
+        // Leaving the loop would return an undefined receipt
+        throw lastError
       }
 
       try {
@@ -140,17 +144,12 @@ export class TransactionManager {
         }
 
         if (receipt.status == 0) {
-          const revertReason = await this.getRevertReason(
-            logger,
-            txRequest as TransactionRequest,
-          )
-          if (revertReason === 'out of gas') {
+          // Out of gas: retried with a higher gas limit
+          if (receipt.gasUsed >= tx.gasLimit) {
             throw indexerError(IndexerErrorCode.IE050)
-          } else if (revertReason === 'unknown') {
-            throw indexerError(IndexerErrorCode.IE051)
-          } else {
-            throw indexerError(IndexerErrorCode.IE057)
           }
+          // Any other revert is final, as the mined transaction used its nonce
+          throw await this.revertError(logger, tx)
         }
 
         logger.info(`Transaction successfully included in block`, {
@@ -160,6 +159,7 @@ export class TransactionManager {
         output = receipt
         pending = false
       } catch (error) {
+        lastError = error
         txConfig = await this.updateTransactionConfig(logger, txConfig, error)
         continue
       }
@@ -168,20 +168,31 @@ export class TransactionManager {
     return output!
   }
 
-  async getRevertReason(logger: Logger, txRequest: TransactionRequest): Promise<string> {
-    let revertReason = 'unknown'
+  // Replays a reverted transaction: ethers v6 rejects the call with a CALL_EXCEPTION holding
+  // the reason or custom error, kept as the cause so `tryParseCustomError` can decode it
+  async revertError(logger: Logger, tx: TransactionResponse): Promise<IndexerError> {
     try {
-      const code = await this.ethereum.call(txRequest)
-      revertReason = toUtf8String(`0x${code.substr(138)}`)
-    } catch (e) {
-      if (e.body.includes('out of gas')) {
-        revertReason = 'out of gas'
-      } else {
-        throw indexerError(IndexerErrorCode.IE051)
+      await this.ethereum.call({
+        to: tx.to,
+        from: tx.from,
+        data: tx.data,
+        value: tx.value,
+        gasLimit: tx.gasLimit,
+      })
+    } catch (error) {
+      const reason = isError(error, 'CALL_EXCEPTION')
+        ? error.reason ?? tryParseCustomError(error)
+        : null
+      if (typeof reason === 'string') {
+        logger.warn('Transaction reverted', { tx: tx.hash, reason })
+        return indexerError(IndexerErrorCode.IE057, error)
       }
+      logger.warn('Transaction reverted for an unknown reason', { tx: tx.hash, error })
+      return indexerError(IndexerErrorCode.IE051, error)
     }
-    logger.warn('Transaction reverted:', { reason: revertReason })
-    return revertReason
+    // The state it reverted on has changed, so the replay can't say why
+    logger.warn('Transaction reverted, but replaying it now succeeds', { tx: tx.hash })
+    return indexerError(IndexerErrorCode.IE051)
   }
 
   async updateTransactionConfig(
@@ -197,10 +208,13 @@ export class TransactionManager {
         if (txConfig.gasLimit) {
           txConfig.gasLimit = (BigInt(txConfig.gasLimit) * txConfig.gasBump) / 1000n
         }
-        if (txConfig.nonce) {
+        if (txConfig.nonce != null) {
           txConfig.nonce = txConfig.nonce + 1
         }
-      } else if (error.code == IndexerErrorCode.IE051) {
+      } else if (
+        error.code == IndexerErrorCode.IE051 ||
+        error.code == IndexerErrorCode.IE057
+      ) {
         throw error
       }
     } else if (error instanceof Error) {
@@ -221,13 +235,14 @@ export class TransactionManager {
           'Transaction nonce is too low. Try incrementing the nonce.',
         )
       ) {
-        if (txConfig.nonce) {
+        if (txConfig.nonce != null) {
           txConfig.nonce = txConfig.nonce + 1
         }
       } else if (
         error.message.includes('Try increasing the fee') ||
         error.message.includes('gas price supplied is too low') ||
-        error.message?.includes('timeout exceeded')
+        // ethers v6 `waitForTransaction` timeout
+        isError(error, 'TIMEOUT')
       ) {
         // Transaction timed out or failed due to a low gas price estimation, bump gas price and retry
         if (txConfig.type === TransactionType.ZERO) {
@@ -251,7 +266,8 @@ export class TransactionManager {
     return txConfig
   }
   async transactionType(data: FeeData): Promise<TransactionType> {
-    if (data.maxPriorityFeePerGas && data.maxFeePerGas) {
+    // A 0 tip (Arbitrum One) is still EIP-1559: ethers signs a type 2 transaction
+    if (data.maxPriorityFeePerGas != null && data.maxFeePerGas != null) {
       return TransactionType.TWO
     } else if (data.gasPrice) {
       return TransactionType.ZERO
