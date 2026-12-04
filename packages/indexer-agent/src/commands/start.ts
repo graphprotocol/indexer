@@ -434,8 +434,8 @@ export async function createNetworkSpecification(
     gasIncreaseTimeout: argv.gasIncreaseTimeout,
     gasIncreaseFactor: argv.gasIncreaseFactor,
     gasPriceMax: argv.gasPriceMax,
-    baseFeePerGasMax: argv.baseFeeGasMax,
-    maxTransactionAttempts: argv.maxTransactionAttempts,
+    baseFeePerGasMax: argv.baseFeePerGasMax,
+    maxTransactionAttempts: argv.transactionAttempts,
     confirmationBlocks: argv.confirmationBlocks,
   }
 
