@@ -125,9 +125,13 @@ export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve
 
 export function tryParseCustomError(error: unknown): string | unknown {
   try {
-    const typedError = error as { code: string; data: string }
-    if (typedError && typedError.code === 'CALL_EXCEPTION' && typedError.data) {
-      return parseCustomError(typedError.data)
+    type CallException = { code?: string; data?: string; cause?: CallException }
+    const typedError = error as CallException | undefined
+    // A reverted transaction is reported as an IndexerError caused by its replay's exception
+    for (const candidate of [typedError, typedError?.cause]) {
+      if (candidate && candidate.code === 'CALL_EXCEPTION' && candidate.data) {
+        return parseCustomError(candidate.data) ?? error
+      }
     }
     return error
   } catch (e) {

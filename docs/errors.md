@@ -893,7 +893,7 @@ Transaction reverted due to gas limit being hit.
 
 **Description**
 
-A transaction reverted with an "out of gas" reason. The agent responds by
+A transaction reverted after using all of its gas limit. The agent responds by
 bumping the gas limit (and nonce) and retrying the transaction.
 
 **Solution**
@@ -1013,7 +1013,8 @@ Transaction reverted due to failing assertion in contract.
 A transaction either produced no receipt (it timed out waiting for the
 configured number of confirmations) or reverted for a reason other than
 out-of-gas or unknown, indicating a contract-level assertion or precondition
-failure.
+failure. The revert reason is logged and reported as the failure reason. It is
+not retried, as the mined transaction used its nonce.
 
 **Solution**
 
