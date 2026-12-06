@@ -742,11 +742,14 @@ export class AllocationManager {
       )
     }
 
+    // A multicall batch can create several allocations in one receipt, so match the
+    // event on this action's deployment rather than on the indexer address
+    const subgraphDeploymentID = new SubgraphDeploymentID(deployment)
     const createAllocationEventLogs = this.network.transactionManager.findEvent(
       'AllocationCreated',
       this.network.contracts.SubgraphService.interface,
-      'indexer',
-      this.network.specification.indexerOptions.address,
+      'subgraphDeploymentId',
+      subgraphDeploymentID.bytes32,
       receipt,
       logger,
     )
@@ -758,11 +761,10 @@ export class AllocationManager {
     logger.info(`Successfully allocated to subgraph deployment`, {
       amountGRT: formatGRT(createAllocationEventLogs.tokens),
       allocation: createAllocationEventLogs.allocationId,
-      deployment: createAllocationEventLogs.subgraphDeploymentID,
+      deployment: createAllocationEventLogs.subgraphDeploymentId,
       epoch: createAllocationEventLogs.currentEpoch.toString(),
     })
 
-    const subgraphDeploymentID = new SubgraphDeploymentID(deployment)
     // If there is not yet an indexingRule that deems this deployment worth allocating to, make one
     if (!(await this.matchingRuleExists(logger, subgraphDeploymentID))) {
       logger.debug(
