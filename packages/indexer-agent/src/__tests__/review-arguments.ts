@@ -2,8 +2,8 @@ import { Logger } from '@graphprotocol/common-ts'
 import { AgentOptions, reviewArgumentsForWarnings } from '../commands/start'
 
 // Runs the startup review on the command line defaults, with the given overrides,
-// and returns the gas warnings it logged.
-function gasWarnings(overrides: Partial<AgentOptions>): string[] {
+// and returns every warning it logged as [message, details].
+function warnings(overrides: Partial<AgentOptions>): [string, unknown][] {
   const warn = jest.fn()
   const logger = { warn, debug: jest.fn() } as unknown as Logger
   const argv = {
@@ -16,8 +16,12 @@ function gasWarnings(overrides: Partial<AgentOptions>): string[] {
     ...overrides,
   } as AgentOptions
   reviewArgumentsForWarnings(argv, logger)
-  return warn.mock.calls
-    .map(([message]) => message as string)
+  return warn.mock.calls.map(([message, details]) => [message, details])
+}
+
+function gasWarnings(overrides: Partial<AgentOptions>): string[] {
+  return warnings(overrides)
+    .map(([message]) => message)
     .filter(message => message.startsWith('Gas'))
 }
 
@@ -35,6 +39,13 @@ describe('reviewArgumentsForWarnings', () => {
   test('warns when the gas increase factor is over 1.5', () => {
     expect(gasWarnings({ gasIncreaseFactor: 2 })).toEqual([
       'Gas increase factor is set to > 1.5. This may lead to high gas usage',
+    ])
+  })
+
+  test('reports GRT thresholds that have a fraction', () => {
+    expect(warnings({ voucherRedemptionThreshold: 2.5 })).toContainEqual([
+      expect.stringMatching(/^Rebate single minimum claim value is less than/),
+      { voucherRedemptionThreshold: 2.5, rebateClaimThreshold: 1 },
     ])
   })
 })

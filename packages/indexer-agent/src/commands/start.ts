@@ -6,7 +6,6 @@ import {
   createMetrics,
   connectDatabase,
   createMetricsServer,
-  formatGRT,
   Logger,
   SubgraphDeploymentID,
 } from '@graphprotocol/common-ts'
@@ -785,8 +784,9 @@ export function reviewArgumentsForWarnings(argv: AgentOptions, logger: Logger) {
       'Rebate single minimum claim value is less than voucher minimum redemption value, ' +
         'but claims depend on redemptions',
       {
-        voucherRedemptionThreshold: formatGRT(voucherRedemptionThreshold),
-        rebateClaimThreshold: formatGRT(rebateClaimThreshold),
+        // Already in GRT, and may have a fraction, which formatGRT (wei in) rejects
+        voucherRedemptionThreshold,
+        rebateClaimThreshold,
       },
     )
   }
