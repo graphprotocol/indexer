@@ -737,10 +737,9 @@ export async function run(
   await agent.start()
 }
 
-// Review CLI arguments, emit non-interrupting warnings about expected behavior.
-// Perform this check immediately after parsing the command line arguments.
-// Ideally, this check could be made inside yargs.check, but we can't access a Logger
-// instance in that context.
+// Review CLI arguments and emit non-interrupting warnings about expected behavior,
+// immediately after parsing them. Ideally this would run inside yargs.check, but no
+// Logger instance is available there.
 export function reviewArgumentsForWarnings(argv: AgentOptions, logger: Logger) {
   const {
     gasIncreaseTimeout,
@@ -754,7 +753,8 @@ export function reviewArgumentsForWarnings(argv: AgentOptions, logger: Logger) {
 
   logger.debug('Reviewing Indexer Agent configuration')
 
-  const advisedGasIncreaseTimeout = 90000
+  // In seconds, the unit --gas-increase-timeout takes
+  const advisedGasIncreaseTimeout = 90
   const advisedGasIncreaseFactor = 1.5
   const advisedRebateClaimMaxBatchSize = 200
   const advisedVoucherRedemptionMaxBatchSize = 200
@@ -768,14 +768,12 @@ export function reviewArgumentsForWarnings(argv: AgentOptions, logger: Logger) {
 
   if (gasIncreaseTimeout < advisedGasIncreaseTimeout) {
     logger.warn(
-      `Gas increase timeout is set to less than ${
-        gasIncreaseTimeout / 1000
-      } seconds. This may lead to high gas usage`,
-      { gasIncreaseTimeout: gasIncreaseTimeout / 1000.0 },
+      `Gas increase timeout is set to less than ${advisedGasIncreaseTimeout} seconds. This may lead to high gas usage`,
+      { gasIncreaseTimeout },
     )
   }
 
-  if (gasIncreaseFactor > advisedGasIncreaseTimeout) {
+  if (gasIncreaseFactor > advisedGasIncreaseFactor) {
     logger.warn(
       `Gas increase factor is set to > ${advisedGasIncreaseFactor}. ` +
         'This may lead to high gas usage',
