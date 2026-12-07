@@ -48,4 +48,12 @@ describe('reviewArgumentsForWarnings', () => {
       { voucherRedemptionThreshold: 2.5, rebateClaimThreshold: 1 },
     ])
   })
+
+  test('keeps a space after the limit in the rebate batch size warning', () => {
+    expect(warnings({ rebateClaimMaxBatchSize: 300 })).toContainEqual([
+      'Setting the max batch size for rebate claims to more than 200 ' +
+        'may result in batches that are too large to fit into a block',
+      { rebateClaimMaxBatchSize: 300 },
+    ])
+  })
 })

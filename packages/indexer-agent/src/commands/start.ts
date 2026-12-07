@@ -799,7 +799,7 @@ export function reviewArgumentsForWarnings(argv: AgentOptions, logger: Logger) {
 
   if (rebateClaimMaxBatchSize > advisedRebateClaimMaxBatchSize) {
     logger.warn(
-      `Setting the max batch size for rebate claims to more than ${advisedRebateClaimMaxBatchSize}` +
+      `Setting the max batch size for rebate claims to more than ${advisedRebateClaimMaxBatchSize} ` +
         'may result in batches that are too large to fit into a block',
       { rebateClaimMaxBatchSize: rebateClaimMaxBatchSize },
     )
