@@ -119,7 +119,7 @@ export const Subgraph = UnvalidatedSubgraph.refine(
 )
 
 // Optional subgraph specification
-export const OptionalSubgraph = UnvalidatedSubgraph.optional().superRefine((obj, ctx) => {
+const CheckedOptionalSubgraph = UnvalidatedSubgraph.optional().superRefine((obj, ctx) => {
   // Nested optionals with zod *actually* result in an instance of any parent objects.
   // This collides with the validation we have where we manually refine the object to have at least one of the properties.
 
@@ -141,6 +141,11 @@ export const OptionalSubgraph = UnvalidatedSubgraph.optional().superRefine((obj,
     })
   }
 })
+
+// A subgraph with neither a url nor a deployment is unset, so nothing tries to connect to it
+export const OptionalSubgraph = CheckedOptionalSubgraph.transform((obj) =>
+  obj?.url || obj?.deployment ? obj : undefined,
+)
 
 export type OptionalSubgraph = z.infer<typeof OptionalSubgraph>
 export type Subgraph = z.infer<typeof Subgraph>

@@ -4,6 +4,7 @@ import * as YAML from 'yaml'
 import {
   NetworkSpecification,
   IndexerOptions,
+  ProtocolSubgraphs,
   TransactionMonitoring,
 } from '../network-specification'
 
@@ -119,5 +120,29 @@ describe('Specificaiton parts parsing', () => {
       dipsCollectionSlippage: 0,
     })
     expect(parsed.dipsCollectionSlippage).toBe(0)
+  })
+})
+
+describe('Optional subgraphs', () => {
+  const requiredSubgraphs = {
+    networkSubgraph: { url: 'http://graph-node.test/subgraphs/network' },
+    epochSubgraph: { url: 'http://graph-node.test/subgraphs/epoch' },
+  }
+
+  test('An indexing payments subgraph with neither a url nor a deployment is treated as unset', () => {
+    const parsed = ProtocolSubgraphs.parse({
+      ...requiredSubgraphs,
+      indexingPaymentsSubgraph: { url: undefined, deployment: undefined },
+    })
+    expect(parsed.indexingPaymentsSubgraph).toBeUndefined()
+  })
+
+  test('An indexing payments subgraph with a url is kept', () => {
+    const url = 'http://graph-node.test/subgraphs/indexing-payments'
+    const parsed = ProtocolSubgraphs.parse({
+      ...requiredSubgraphs,
+      indexingPaymentsSubgraph: { url, deployment: undefined },
+    })
+    expect(parsed.indexingPaymentsSubgraph).toEqual({ url, deployment: undefined })
   })
 })

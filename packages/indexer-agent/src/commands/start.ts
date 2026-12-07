@@ -491,10 +491,14 @@ export async function createNetworkSpecification(
       deployment: argv.epochSubgraphDeployment,
       url: argv.epochSubgraphEndpoint,
     },
-    indexingPaymentsSubgraph: {
-      deployment: argv.indexingPaymentsSubgraphDeployment,
-      url: argv.indexingPaymentsSubgraphEndpoint,
-    },
+    indexingPaymentsSubgraph:
+      argv.indexingPaymentsSubgraphDeployment ||
+      argv.indexingPaymentsSubgraphEndpoint
+        ? {
+            deployment: argv.indexingPaymentsSubgraphDeployment,
+            url: argv.indexingPaymentsSubgraphEndpoint,
+          }
+        : undefined,
   }
 
   const networkProvider = {
