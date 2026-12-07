@@ -251,9 +251,12 @@ describe('GraphTallyCollector partial collection', () => {
 
       const rav = await findRav(COLLECTION_ID_1, PAYER_1)
       expect(rav.final).toBe(false)
-      // Settled with a transaction on chain, so the stamp is kept and it is not resubmitted.
+      // Settled with a transaction on chain, so the stamp is kept. Non-final RAVs stay
+      // in the returned list; resubmission eligibility is decided later.
       expect(rav.redeemedAt).not.toBeNull()
-      expect(collectable).toEqual([])
+      expect(collectable).toEqual([
+        expect.objectContaining({ collectionId: COLLECTION_ID_1, payer: PAYER_1 }),
+      ])
     },
     timeout,
   )
