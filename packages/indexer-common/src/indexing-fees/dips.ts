@@ -25,7 +25,7 @@ import { DecodedRcaProposal } from './types'
 import { tryParseCustomError } from '../utils'
 import { uniqueAllocationID, horizonAllocationIdProof } from '../allocations/keys'
 import { encodeStartServiceData, PaymentTypes } from '@graphprotocol/toolshed'
-import { AbiCoder, Signer } from 'ethers'
+import { AbiCoder, recoverAddress, Signer } from 'ethers'
 import {
   fetchCollectableAgreements,
   SubgraphIndexingAgreement,
@@ -33,6 +33,7 @@ import {
 import { CollectionTracker } from './collection-tracker'
 import { sequentialTimerMap } from '../sequential-timer'
 import { OfferVerifier } from './offer-verifier'
+import { AgreementManagerRoles } from './agreement-manager-roles'
 
 // POIs are computed against a recent-but-not-tip block to avoid reorg edge cases.
 const RECENT_BLOCK_OFFSET = 10
@@ -57,6 +58,9 @@ export class DipsManager {
   declare pendingRcaConsumer: PendingRcaConsumer
   declare collectionTracker: CollectionTracker
   declare offerVerifier: OfferVerifier | null
+  declare managerRoles: AgreementManagerRoles | null
+  // Recovered signer per proposal id; null when the signature recovers nobody
+  private proposalSigners = new Map<string, string | null>()
   constructor(
     private logger: Logger,
     private models: IndexerManagementModels,
@@ -75,6 +79,9 @@ export class DipsManager {
     this.offerVerifier = this.network.indexingPaymentsSubgraph
       ? new OfferVerifier(this.network.indexingPaymentsSubgraph, this.logger)
       : null
+    this.managerRoles = this.network.indexingPaymentsSubgraph
+      ? new AgreementManagerRoles(this.network.indexingPaymentsSubgraph, this.logger)
+      : null
   }
   async ensureAgreementRules() {
     if (!this.parent) {
@@ -91,6 +98,9 @@ export class DipsManager {
       subgraphAgreementIds,
       deployments,
     } = await this.getDipsTargetDeployments()
+    // Cleanup counts a pending proposal only if it would get a rule now, so an untrusted
+    // proposal can't keep alive a rule an ended agreement left behind
+    const keptByPending = new Set<string>()
 
     this.logger.debug(
       `Ensuring DIPS indexing rules: ${fromPendingProposals.length} pending, ` +
@@ -117,12 +127,23 @@ export class DipsManager {
         await this.pendingRcaConsumer.markRejected(proposal.id, 'deployment blocklisted')
         continue
       }
+      if (!(await this.deploysEarly(proposal))) {
+        // processProposal deploys it once its on-chain offer appears
+        continue
+      }
+      keptByPending.add(deploymentId.bytes32)
       await this.upsertDipsRuleFor(deploymentId, {
         maxCollectionSeconds: Math.max(
           Number(proposal.minSecondsPerCollection),
           Number(proposal.maxSecondsPerCollection),
         ),
       })
+    }
+    const pendingIds = new Set(fromPendingProposals.map((p) => p.id))
+    for (const id of this.proposalSigners.keys()) {
+      if (!pendingIds.has(id)) {
+        this.proposalSigners.delete(id)
+      }
     }
 
     for (const agreement of fromActiveAgreements) {
@@ -194,10 +215,16 @@ export class DipsManager {
       }
     }
 
-    // Drop DIPS rules whose deployment is in none of the target sets (pending,
+    // Drop DIPS rules whose deployment is in none of the target sets (pending and trusted,
     // local accepted, or active on the subgraph). A freshly accepted agreement
     // stays via its accepted row until the subgraph indexes it, so it's not reaped.
-    const targetSet = new Set(deployments.map((d) => d.bytes32))
+    const targetSet = new Set([
+      ...keptByPending,
+      ...fromAcceptedProposals.map((p) => p.subgraphDeploymentId.bytes32),
+      ...fromActiveAgreements.map(
+        (a) => new SubgraphDeploymentID(a.subgraphDeploymentId).bytes32,
+      ),
+    ])
     const dipsRules = await this.models.IndexingRule.findAll({
       where: {
         identifierType: SubgraphIdentifierType.DEPLOYMENT,
@@ -502,10 +529,9 @@ export class DipsManager {
       return
     }
 
-    // Create the dips rule eagerly here rather than leaving it to the reconcile
-    // loop: the accept tx can confirm and clear the pending row before the next
-    // reconcile tick, which would leave the rule uncreated and graph-node never
-    // told to deploy the subgraph.
+    // Create the dips rule here, not only in the reconcile loop: the accept tx can
+    // clear the pending row before the next reconcile tick, leaving the subgraph
+    // undeployed. Trusted senders deploy now; others once their offer appears.
     const tRule = process.hrtime.bigint()
     const allDeploymentRules = await this.models.IndexingRule.findAll({
       where: { identifierType: SubgraphIdentifierType.DEPLOYMENT },
@@ -524,12 +550,17 @@ export class DipsManager {
       logSummary('rejected_blocklisted')
       return
     }
-    await this.upsertDipsRuleFor(proposal.subgraphDeploymentId, {
+    const ruleOptions = {
       maxCollectionSeconds: Math.max(
         Number(proposal.minSecondsPerCollection),
         Number(proposal.maxSecondsPerCollection),
       ),
-    })
+    }
+    const expectedHash = await this.computeRcaHash(proposal)
+    const deployedEarly = await this.deploysEarly(proposal, expectedHash)
+    if (deployedEarly) {
+      await this.upsertDipsRuleFor(proposal.subgraphDeploymentId, ruleOptions)
+    }
     phases.ruleMs = elapsedMs(tRule)
 
     // Gate accept on the on-chain offer. Pre-flight the RCA offer via the
@@ -548,7 +579,6 @@ export class DipsManager {
     }
 
     const tOffer = process.hrtime.bigint()
-    const expectedHash = await this.computeRcaHash(proposal)
     const offerResult = await this.offerVerifier.checkOffer(
       proposal.agreementId,
       expectedHash,
@@ -559,6 +589,7 @@ export class DipsManager {
       this.logger.debug('Offer not yet on subgraph; leaving proposal pending', {
         proposalId: proposal.id,
         agreementId: proposal.agreementId,
+        deployedEarly,
       })
       logSummary('waiting_for_offer')
       return
@@ -587,6 +618,9 @@ export class DipsManager {
     }
 
     // offerResult.status === 'present' — proceed to accept.
+    if (!deployedEarly) {
+      await this.upsertDipsRuleFor(proposal.subgraphDeploymentId, ruleOptions)
+    }
     const allocation = activeAllocations.find(
       (a) => a.subgraphDeployment.id.bytes32 === proposal.subgraphDeploymentId.bytes32,
     )
@@ -1110,6 +1144,54 @@ export class DipsManager {
     }
   }
 
+  // Whether to deploy a proposal's subgraph before its on-chain offer appears. Only
+  // proposals signed by an agreement manager are trusted to be followed by an offer.
+  private async deploysEarly(
+    proposal: DecodedRcaProposal,
+    rcaHash?: string,
+  ): Promise<boolean> {
+    if (!this.managerRoles) {
+      return false
+    }
+    const signer = await this.proposalSigner(proposal, rcaHash)
+    return signer !== null && (await this.managerRoles.isManager(signer))
+  }
+
+  // The RCA hash is the EIP-712 digest the sender signed, so it recovers the sender
+  private async proposalSigner(
+    proposal: DecodedRcaProposal,
+    rcaHash?: string,
+  ): Promise<string | null> {
+    const cached = this.proposalSigners.get(proposal.id)
+    if (cached !== undefined) {
+      return cached
+    }
+    let hash: string
+    try {
+      hash = rcaHash ?? (await this.computeRcaHash(proposal))
+    } catch (error) {
+      this.logger.warn('Could not hash proposal to find its sender; retrying next tick', {
+        proposalId: proposal.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return null
+    }
+    let signer: string | null = null
+    try {
+      signer = recoverAddress(hash, proposal.signature)
+    } catch (error) {
+      this.logger.warn(
+        'Proposal signature recovers no sender; deploying once its offer appears',
+        {
+          proposalId: proposal.id,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      )
+    }
+    this.proposalSigners.set(proposal.id, signer)
+    return signer
+  }
+
   private async computeRcaHash(proposal: DecodedRcaProposal): Promise<string> {
     return this.network.contracts.RecurringCollector.hashRCA(this.toContractRca(proposal))
   }
@@ -1220,9 +1302,40 @@ export class DipsManager {
     }
   }
 
+  // Deployments graph-node should index for DIPS. A pending proposal counts once the agent
+  // has chosen to deploy it: early for a trusted sender, otherwise once its offer led to a rule.
   async getActiveDipsDeployments(): Promise<SubgraphDeploymentID[]> {
-    const { deployments } = await this.getDipsTargetDeployments()
-    return deployments
+    const { fromPendingProposals, fromAcceptedProposals, fromActiveAgreements } =
+      await this.getDipsTargetDeployments()
+    const dipsRules = await this.models.IndexingRule.findAll({
+      where: {
+        identifierType: SubgraphIdentifierType.DEPLOYMENT,
+        decisionBasis: IndexingDecisionBasis.DIPS,
+      },
+    })
+    const ruled = new Set(
+      dipsRules.map((rule) => new SubgraphDeploymentID(rule.identifier).bytes32),
+    )
+
+    const deployments = new Map<string, SubgraphDeploymentID>()
+    const add = (id: SubgraphDeploymentID) => {
+      if (!deployments.has(id.bytes32)) {
+        deployments.set(id.bytes32, id)
+      }
+    }
+    for (const proposal of fromPendingProposals) {
+      const id = proposal.subgraphDeploymentId
+      if (ruled.has(id.bytes32) || (await this.deploysEarly(proposal))) {
+        add(id)
+      }
+    }
+    for (const proposal of fromAcceptedProposals) {
+      add(proposal.subgraphDeploymentId)
+    }
+    for (const agreement of fromActiveAgreements) {
+      add(new SubgraphDeploymentID(agreement.subgraphDeploymentId))
+    }
+    return [...deployments.values()]
   }
   startProposalAcceptanceLoop() {
     if (!this.pendingRcaConsumer) {
