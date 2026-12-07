@@ -414,7 +414,7 @@ export class NetworkMonitor {
                 }
                 first: 1000
                 orderBy: id
-                orderDirection: desc
+                orderDirection: asc
               ) {
                 id
                 isLegacy
