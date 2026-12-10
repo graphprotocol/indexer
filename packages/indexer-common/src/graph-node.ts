@@ -1244,7 +1244,7 @@ export class GraphNode {
       this.logger.error(`Failed to query block hash`, {
         networkAlias,
         blockNumber,
-        err: error.message,
+        err,
       })
       throw err
     }

@@ -39,7 +39,7 @@ export class OfferVerifier {
     } catch (err) {
       this.logger.warn('Offer pre-flight: subgraph query threw', {
         agreementId,
-        err: err instanceof Error ? err.message : String(err),
+        err,
       })
       return { status: 'unavailable' }
     }

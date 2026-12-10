@@ -238,7 +238,7 @@ export class TransactionManager {
     error: Error | IndexerError,
   ): Promise<TransactionConfig> {
     logger.warning('Failed to send transaction, evaluating retry possibilities', {
-      err: error.message,
+      err: error,
     })
     if (error instanceof IndexerError) {
       if (error.code == IndexerErrorCode.IE050) {

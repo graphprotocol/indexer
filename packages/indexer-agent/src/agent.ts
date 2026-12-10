@@ -244,7 +244,7 @@ export class Agent {
           this.logger.critical(
             `Failed to prepare indexer for ${network.specification.networkIdentifier}`,
             {
-              err: err.message,
+              err,
             },
           )
           process.exit(1)

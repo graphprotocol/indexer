@@ -839,10 +839,9 @@ export class DipsManager {
       await this.tryCollectAgreement(agreement, logger)
       logger.info('Final collection succeeded before cancel')
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err)
       logger.warn(
         'Final collection before cancel failed (likely outside the collection window); proceeding to cancel',
-        { deployment: agreement.subgraphDeploymentId, err: errorMsg },
+        { deployment: agreement.subgraphDeploymentId, err },
       )
     }
 
@@ -876,8 +875,7 @@ export class DipsManager {
           txHash: receipt.hash,
         })
       } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : String(err)
-        logger.error('Failed to cancel agreement on-chain', { err: errorMsg })
+        logger.error('Failed to cancel agreement on-chain', { err })
         return false
       }
     }
@@ -1191,7 +1189,7 @@ export class DipsManager {
           proposalId: proposal.id,
           payer: proposal.payer,
           signer,
-          err: error instanceof Error ? error.message : String(error),
+          err: error,
         },
       )
       return false
@@ -1213,7 +1211,7 @@ export class DipsManager {
     } catch (error) {
       this.logger.warn('Could not hash proposal to find its sender; retrying next tick', {
         proposalId: proposal.id,
-        err: error instanceof Error ? error.message : String(error),
+        err: error,
       })
       return null
     }
@@ -1225,7 +1223,7 @@ export class DipsManager {
         'Proposal signature recovers no sender; deploying once its offer appears',
         {
           proposalId: proposal.id,
-          err: error instanceof Error ? error.message : String(error),
+          err: error,
         },
       )
     }
