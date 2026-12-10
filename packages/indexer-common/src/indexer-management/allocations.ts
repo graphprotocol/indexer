@@ -119,6 +119,9 @@ export type PopulateTransactionResult =
 export type ActionTransactionRequest = TransactionRequest & {
   actionID: number
   protocolNetwork: string
+  // Set for allocate actions: the ID picked for the new allocation, used to find its
+  // AllocationCreated event in a receipt the whole batch shares
+  allocationID?: string
 }
 
 export type TransactionResult =
@@ -344,6 +347,7 @@ export class AllocationManager {
               actionID: transaction.actionID,
               success: true,
               result: [transactionResult],
+              allocationID: transaction.allocationID,
             },
       )
     }
@@ -412,7 +416,11 @@ export class AllocationManager {
         }
 
         try {
-          return await this.confirmActionExecution(outcome, action)
+          return await this.confirmActionExecution(
+            outcome,
+            action,
+            actionResult.allocationID,
+          )
         } catch (error) {
           this.logger.error('Failed to confirm batch transaction', {
             error,
@@ -436,10 +444,12 @@ export class AllocationManager {
    *
    * @param receipt - The receipt for the action's transaction
    * @param action - The action being confirmed
+   * @param allocationID - For an allocate action, the ID picked for the new allocation
    */
   async confirmActionExecution(
     receipt: TransactionReceipt,
     action: Action,
+    allocationID?: string,
   ): Promise<AllocationResult> {
     // Ensure we are handling an action for the same configured network
     if (action.protocolNetwork !== this.network.specification.networkIdentifier) {
@@ -452,12 +462,18 @@ export class AllocationManager {
 
     switch (action.type) {
       case ActionType.ALLOCATE:
+        if (allocationID === undefined) {
+          throw new Error(
+            `SHOULD BE UNREACHABLE: allocate action ${action.id} has no prepared allocation ID`,
+          )
+        }
         return await this.confirmAllocate(
           action.id,
           // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
           action.deploymentID!,
           // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
           action.amount!,
+          allocationID,
           receipt,
         )
       case ActionType.UNALLOCATE:
@@ -728,6 +744,7 @@ export class AllocationManager {
     actionID: number,
     deployment: string,
     amount: string,
+    allocationID: string,
     receipt: TransactionReceipt | 'paused' | 'unauthorized',
   ): Promise<CreateAllocationResult> {
     const logger = this.logger.child({ action: actionID })
@@ -742,11 +759,14 @@ export class AllocationManager {
       )
     }
 
+    // A multicall batch can create several allocations in one receipt, even for the same
+    // deployment, so match the event on the allocation ID this action picked
+    const subgraphDeploymentID = new SubgraphDeploymentID(deployment)
     const createAllocationEventLogs = this.network.transactionManager.findEvent(
       'AllocationCreated',
       this.network.contracts.SubgraphService.interface,
-      'indexer',
-      this.network.specification.indexerOptions.address,
+      'allocationId',
+      allocationID,
       receipt,
       logger,
     )
@@ -758,11 +778,10 @@ export class AllocationManager {
     logger.info(`Successfully allocated to subgraph deployment`, {
       amountGRT: formatGRT(createAllocationEventLogs.tokens),
       allocation: createAllocationEventLogs.allocationId,
-      deployment: createAllocationEventLogs.subgraphDeploymentID,
+      deployment: subgraphDeploymentID.ipfsHash,
       epoch: createAllocationEventLogs.currentEpoch.toString(),
     })
 
-    const subgraphDeploymentID = new SubgraphDeploymentID(deployment)
     // If there is not yet an indexingRule that deems this deployment worth allocating to, make one
     if (!(await this.matchingRuleExists(logger, subgraphDeploymentID))) {
       logger.debug(
@@ -828,6 +847,7 @@ export class AllocationManager {
     return {
       protocolNetwork,
       actionID,
+      allocationID: params.allocationID,
       ...populatedTransaction,
     }
   }

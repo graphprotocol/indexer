@@ -66,6 +66,8 @@ export interface ExecuteActionResult {
   actionID: number
   success: boolean
   result: (ActionFailure | TransactionReceipt | 'paused' | 'unauthorized')[]
+  // Carried over from the allocate request, see ActionTransactionRequest
+  allocationID?: string
 }
 
 export interface ActionFailure {
