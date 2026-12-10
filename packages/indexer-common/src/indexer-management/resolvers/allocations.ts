@@ -40,7 +40,7 @@ import {
   PaymentTypes,
 } from '@graphprotocol/toolshed'
 import { extractNetwork } from './utils'
-import { tryParseCustomError } from '../../utils'
+import { errorMessage, tryParseCustomError } from '../../utils'
 import { GraphNode } from '../../graph-node'
 
 interface AllocationFilter {
@@ -902,7 +902,7 @@ export default {
       const parsedError = tryParseCustomError(error)
       logger.error(`Failed to allocate`, {
         amount: formatGRT(allocationAmount),
-        err: parsedError,
+        err: errorMessage(parsedError),
       })
       throw parsedError
     }
@@ -1016,7 +1016,7 @@ export default {
       }
     } catch (error) {
       const parsedError = tryParseCustomError(error)
-      logger.error('Failed to unallocate', { err: parsedError })
+      logger.error('Failed to unallocate', { err: errorMessage(parsedError) })
       throw parsedError
     }
   },
@@ -1095,7 +1095,7 @@ export default {
       }
     } catch (error) {
       const parsedError = tryParseCustomError(error)
-      logger.error('Failed to present POI', { err: parsedError })
+      logger.error('Failed to present POI', { err: errorMessage(parsedError) })
       throw parsedError
     }
   },
@@ -1179,7 +1179,7 @@ export default {
       }
     } catch (error) {
       const parsedError = tryParseCustomError(error)
-      logger.error('Failed to resize allocation', { err: parsedError })
+      logger.error('Failed to resize allocation', { err: errorMessage(parsedError) })
       throw parsedError
     }
   },

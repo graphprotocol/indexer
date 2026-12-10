@@ -24,6 +24,7 @@ import {
   GraphHorizonContracts,
   SubgraphServiceContracts,
 } from '@graphprotocol/toolshed/deployments'
+import { errorMessage } from './utils'
 
 // Hard cap on how long a single submission can hold the nonce-serialisation
 // lock before subsequent submissions are unblocked. A genuine submission
@@ -238,7 +239,7 @@ export class TransactionManager {
     error: Error | IndexerError,
   ): Promise<TransactionConfig> {
     logger.warning('Failed to send transaction, evaluating retry possibilities', {
-      err: error,
+      err: errorMessage(error),
     })
     if (error instanceof IndexerError) {
       if (error.code == IndexerErrorCode.IE050) {

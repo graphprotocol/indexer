@@ -6,7 +6,7 @@ import gql from 'graphql-tag'
 
 import { IndexerManagementResolverContext } from '@graphprotocol/indexer-common'
 import { extractNetwork } from './utils'
-import { tryParseCustomError } from '../../utils'
+import { errorMessage, tryParseCustomError } from '../../utils'
 import { formatGRT, parseGRT } from '@graphprotocol/common-ts'
 import { ThawRequestType } from '@graphprotocol/toolshed'
 
@@ -288,7 +288,7 @@ export default {
       const parsedError = tryParseCustomError(error)
       logger.error('Failed to add stake to provision', {
         amount: formatGRT(provisionAmount),
-        err: parsedError,
+        err: errorMessage(parsedError),
       })
       throw parsedError
     }
@@ -430,7 +430,7 @@ export default {
       const parsedError = tryParseCustomError(error)
       logger.error('Failed to thaw stake from provision', {
         amount: formatGRT(thawAmount),
-        err: parsedError,
+        err: errorMessage(parsedError),
       })
       throw parsedError
     }
@@ -619,7 +619,7 @@ export default {
     } catch (error) {
       const parsedError = tryParseCustomError(error)
       logger.error('Failed to deprovision stake from provision', {
-        err: parsedError,
+        err: errorMessage(parsedError),
       })
       throw parsedError
     }

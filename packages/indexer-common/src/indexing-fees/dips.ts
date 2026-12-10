@@ -22,7 +22,7 @@ import gql from 'graphql-tag'
 import { PendingRcaProposal } from '../indexer-management/models/pending-rca-proposal'
 import { PendingRcaConsumer } from './pending-rca-consumer'
 import { DecodedRcaProposal } from './types'
-import { tryParseCustomError } from '../utils'
+import { errorMessage, tryParseCustomError } from '../utils'
 import { uniqueAllocationID, horizonAllocationIdProof } from '../allocations/keys'
 import { encodeStartServiceData, PaymentTypes } from '@graphprotocol/toolshed'
 import { AbiCoder, recoverAddress, Signer } from 'ethers'
@@ -841,7 +841,7 @@ export class DipsManager {
     } catch (err) {
       logger.warn(
         'Final collection before cancel failed (likely outside the collection window); proceeding to cancel',
-        { deployment: agreement.subgraphDeploymentId, err },
+        { deployment: agreement.subgraphDeploymentId, err: errorMessage(err) },
       )
     }
 
@@ -875,7 +875,7 @@ export class DipsManager {
           txHash: receipt.hash,
         })
       } catch (err) {
-        logger.error('Failed to cancel agreement on-chain', { err })
+        logger.error('Failed to cancel agreement on-chain', { err: errorMessage(err) })
         return false
       }
     }
@@ -1269,7 +1269,7 @@ export class DipsManager {
       this.logger.warn('Rejecting proposal: deterministic contract error', {
         proposalId: proposal.id,
         deployment: proposal.subgraphDeploymentId.ipfsHash,
-        err: parsedError,
+        err: errorMessage(parsedError),
         revertReason: callException.reason ?? null,
         revertData: callException.data ?? null,
         errorMessage: callException.message ?? null,
@@ -1280,7 +1280,7 @@ export class DipsManager {
     } else {
       this.logger.warn('Transient error accepting proposal, will retry', {
         proposalId: proposal.id,
-        err: error,
+        err: errorMessage(error),
       })
     }
   }

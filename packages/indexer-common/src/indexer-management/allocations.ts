@@ -59,7 +59,7 @@ import {
 } from 'ethers'
 
 import pMap from 'p-map'
-import { tryParseCustomError } from '../utils'
+import { errorMessage, tryParseCustomError } from '../utils'
 
 export interface TransactionPreparationContext {
   activeAllocations: Allocation[]
@@ -284,7 +284,7 @@ export class AllocationManager {
       } catch (error) {
         const parsedError = tryParseCustomError(error)
         logger.error('Failed to execute subgraph service transaction', {
-          err: parsedError,
+          err: errorMessage(parsedError),
         })
         this.processActionResults(actionResults, preparedTransactions, {
           failureReason: `Failed to execute subgraph service transaction: ${
