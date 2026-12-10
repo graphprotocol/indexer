@@ -7,8 +7,12 @@ import {
 } from '@graphprotocol/common-ts'
 import { connectSubgraphService } from '@graphprotocol/toolshed/deployments'
 import { getAddress, TransactionReceipt, Wallet } from 'ethers'
-import { AllocationManager } from '../allocations'
+import { ActionTransactionRequest, AllocationManager } from '../allocations'
 import { TransactionManager } from '../../transactions'
+import { ActionType } from '../../actions'
+import { IndexerErrorCode } from '../../errors'
+import { Action } from '../models'
+import { ExecuteActionResult } from '../types'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const __LOG_LEVEL__: any
@@ -24,30 +28,50 @@ const deploymentB = new SubgraphDeploymentID(
 )
 const allocationA = '0x000000000000000000000000000000000000000A'
 const allocationB = '0x000000000000000000000000000000000000000b'
-const tokensA = parseGRT('1000')
-const tokensB = parseGRT('2500')
+const allocationC = '0x000000000000000000000000000000000000000C'
+const tokens = parseGRT('1000')
 
 // The real SubgraphService contract, only used to encode and decode event logs. The
 // wallet has no provider, so nothing goes over the network.
 const { SubgraphService } = connectSubgraphService(42161, Wallet.createRandom())
 
-const eventLog = (name: string, args: unknown[]) => {
-  const { data, topics } = SubgraphService.interface.encodeEventLog(name, args)
+const allocationCreated = (allocationID: string, deployment: SubgraphDeploymentID) => {
+  const { data, topics } = SubgraphService.interface.encodeEventLog('AllocationCreated', [
+    indexer,
+    allocationID,
+    deployment.bytes32,
+    tokens,
+    7,
+  ])
   return { address: SubgraphService.target, data, topics }
 }
 
-// One multicall that creates an allocation for deployment A and then one for deployment B
-const allocationCreatedLogs = [
-  eventLog('AllocationCreated', [indexer, allocationA, deploymentA.bytes32, tokensA, 7]),
-  eventLog('AllocationCreated', [indexer, allocationB, deploymentB.bytes32, tokensB, 7]),
-]
-
-const receipt = (logs: ReturnType<typeof eventLog>[]): TransactionReceipt =>
+const receipt = (logs: ReturnType<typeof allocationCreated>[]): TransactionReceipt =>
   ({
     to: SubgraphService.target,
     hash: '0x1234',
     logs,
   }) as unknown as TransactionReceipt
+
+const allocateAction = (id: number, deployment: SubgraphDeploymentID): Action =>
+  ({
+    id,
+    type: ActionType.ALLOCATE,
+    deploymentID: deployment.ipfsHash,
+    amount: formatGRT(tokens),
+    protocolNetwork,
+  }) as unknown as Action
+
+// What preparing an allocate action hands on to confirmation. The call data is not read
+// when confirming, only the action and the allocation ID picked for it.
+const prepared = (actionID: number, allocationID?: string): ActionTransactionRequest =>
+  ({
+    actionID,
+    protocolNetwork,
+    allocationID,
+    to: SubgraphService.target,
+    data: '0x',
+  }) as ActionTransactionRequest
 
 // Only the parts of the network read while confirming are stubbed. Event decoding uses the
 // real TransactionManager.findEvent and the real SubgraphService interface.
@@ -78,7 +102,20 @@ const buildManager = (logger: Logger): AllocationManager => {
   return manager
 }
 
-describe('Horizon allocation confirmation with several allocations in one receipt', () => {
+// Record the batch receipt against each prepared request, then confirm every action,
+// as executing a batch does after the multicall is mined
+const confirmBatch = (
+  manager: AllocationManager,
+  actions: Action[],
+  requests: ActionTransactionRequest[],
+  batchReceipt: TransactionReceipt,
+) => {
+  const actionResults: ExecuteActionResult[] = []
+  manager.processActionResults(actionResults, requests, batchReceipt)
+  return manager.confirmTransactions(actionResults, actions)
+}
+
+describe('Confirming allocate actions from one batch receipt', () => {
   let logger: Logger
 
   beforeAll(() => {
@@ -89,16 +126,66 @@ describe('Horizon allocation confirmation with several allocations in one receip
     })
   })
 
-  it('confirmAllocate reports the allocation created for its own deployment', async () => {
-    const manager = buildManager(logger)
-
-    const result = await manager.confirmAllocate(
-      2,
-      deploymentB.ipfsHash,
-      formatGRT(tokensB),
-      receipt(allocationCreatedLogs),
+  it('gives each action the allocation it prepared', async () => {
+    const results = await confirmBatch(
+      buildManager(logger),
+      [allocateAction(1, deploymentA), allocateAction(2, deploymentB)],
+      [prepared(1, allocationA), prepared(2, allocationB)],
+      receipt([
+        allocationCreated(allocationA, deploymentA),
+        allocationCreated(allocationB, deploymentB),
+      ]),
     )
 
-    expect(result.allocation).toEqual(getAddress(allocationB))
+    expect(results).toEqual([
+      expect.objectContaining({ actionID: 1, allocation: getAddress(allocationA) }),
+      expect.objectContaining({ actionID: 2, allocation: getAddress(allocationB) }),
+    ])
+  })
+
+  it('tells apart 2 new allocations to the same deployment', async () => {
+    const results = await confirmBatch(
+      buildManager(logger),
+      [allocateAction(1, deploymentA), allocateAction(2, deploymentA)],
+      [prepared(1, allocationA), prepared(2, allocationB)],
+      receipt([
+        allocationCreated(allocationA, deploymentA),
+        allocationCreated(allocationB, deploymentA),
+      ]),
+    )
+
+    expect(results).toEqual([
+      expect.objectContaining({ actionID: 1, allocation: getAddress(allocationA) }),
+      expect.objectContaining({ actionID: 2, allocation: getAddress(allocationB) }),
+    ])
+  })
+
+  it('fails the action when the receipt has no event for its allocation', async () => {
+    const results = await confirmBatch(
+      buildManager(logger),
+      [allocateAction(1, deploymentA)],
+      [prepared(1, allocationC)],
+      receipt([allocationCreated(allocationA, deploymentA)]),
+    )
+
+    expect(results).toEqual([
+      expect.objectContaining({ actionID: 1, failureReason: IndexerErrorCode.IE014 }),
+    ])
+  })
+
+  it('fails the action when no allocation ID was prepared for it', async () => {
+    const results = await confirmBatch(
+      buildManager(logger),
+      [allocateAction(1, deploymentA)],
+      [prepared(1)],
+      receipt([allocationCreated(allocationA, deploymentA)]),
+    )
+
+    expect(results).toEqual([
+      expect.objectContaining({
+        actionID: 1,
+        failureReason: expect.stringContaining('no prepared allocation ID'),
+      }),
+    ])
   })
 })
