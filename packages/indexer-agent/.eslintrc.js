@@ -14,6 +14,12 @@ module.exports = {
         message:
           'Do not pass a pino reserved key (name, level, time, pid, hostname, msg, v) as a per-call log field: it collides with the logger bindings and emits a duplicate JSON key that strict parsers silently drop. Use a distinct key (e.g. subgraphName) or set bindings via logger.child({ ... }).',
       },
+      {
+        selector:
+          "CallExpression[callee.property.name=/^(trace|debug|info|warn|warning|error|fatal|crit|critical)$/] > ObjectExpression > Property[key.name='error']",
+        message:
+          'Log an error under the err key, not error: the logger prints the message and stack of an Error under err, but prints {} under error.',
+      },
     ],
   },
 }
