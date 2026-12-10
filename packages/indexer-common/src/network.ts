@@ -705,7 +705,7 @@ async function connectToProtocolContracts(
     const errorMessage =
       'Failed to connect to contracts, please ensure you are using the intended protocol network.'
     logger.error(errorMessage, {
-      error,
+      err: error,
       networkIdentifier,
       numericNetworkId,
       horizonAddressBook,

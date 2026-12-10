@@ -254,7 +254,7 @@ export class GraphNode {
 
       return !!result.data
     } catch (error) {
-      this.logger.error(`Failed to query status endpoint`, { error })
+      this.logger.error(`Failed to query status endpoint`, { err: error })
       return false
     }
   }
@@ -613,7 +613,7 @@ export class GraphNode {
       const errorCode = IndexerErrorCode.IE027
       this.logger.error(INDEXER_ERROR_MESSAGES[errorCode], {
         deployment: deployment.display,
-        error: indexerError(errorCode, error),
+        err: indexerError(errorCode, error),
       })
     }
   }
@@ -636,7 +636,7 @@ export class GraphNode {
       const errorCode = IndexerErrorCode.IE076
       this.logger.error(INDEXER_ERROR_MESSAGES[errorCode], {
         deployment: deployment.display,
-        error: indexerError(errorCode, error),
+        err: indexerError(errorCode, error),
       })
     }
   }
@@ -727,7 +727,7 @@ export class GraphNode {
         this.logger.error(INDEXER_ERROR_MESSAGES[errorCode], {
           subgraphName: name,
           deployment: deployment.display,
-          error: indexerError(errorCode, error),
+          err: indexerError(errorCode, error),
         })
       }
     }
@@ -1244,7 +1244,7 @@ export class GraphNode {
       this.logger.error(`Failed to query block hash`, {
         networkAlias,
         blockNumber,
-        error: error.message,
+        err: error.message,
       })
       throw err
     }

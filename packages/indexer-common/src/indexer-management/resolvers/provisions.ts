@@ -156,7 +156,7 @@ export default {
 
         if (result.error) {
           logger.error('Querying provisions failed', {
-            error: result.error,
+            err: result.error,
           })
           throw result.error
         }
@@ -288,7 +288,7 @@ export default {
       const parsedError = tryParseCustomError(error)
       logger.error('Failed to add stake to provision', {
         amount: formatGRT(provisionAmount),
-        error: parsedError,
+        err: parsedError,
       })
       throw parsedError
     }
@@ -430,7 +430,7 @@ export default {
       const parsedError = tryParseCustomError(error)
       logger.error('Failed to thaw stake from provision', {
         amount: formatGRT(thawAmount),
-        error: parsedError,
+        err: parsedError,
       })
       throw parsedError
     }
@@ -483,7 +483,7 @@ export default {
 
         if (result.error) {
           logger.error('Querying thaw requests failed', {
-            error: result.error,
+            err: result.error,
           })
         }
 
@@ -619,7 +619,7 @@ export default {
     } catch (error) {
       const parsedError = tryParseCustomError(error)
       logger.error('Failed to deprovision stake from provision', {
-        error: parsedError,
+        err: parsedError,
       })
       throw parsedError
     }

@@ -370,7 +370,7 @@ export default {
         } catch (error) {
           logger.error('Failed to execute approved actions for network', {
             protocolNetwork: network.specification.networkIdentifier,
-            error,
+            err: error,
           })
           return []
         }

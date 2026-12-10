@@ -656,7 +656,7 @@ export class NetworkMonitor {
         queryProgress.retriesRemaining--
         this.logger.error(`Failed to query subgraphs by id`, {
           retriesRemaining: queryProgress.retriesRemaining,
-          error: error,
+          err: error,
         })
         if (queryProgress.retriesRemaining <= 0) {
           const err = indexerError(IndexerErrorCode.IE009, error)
@@ -801,12 +801,12 @@ export class NetworkMonitor {
         queryProgress.retriesRemaining--
         this.logger.warn(`Failed to query subgraph deployments`, {
           retriesRemaining: queryProgress.retriesRemaining,
-          error: err,
+          err: err,
         })
         if (queryProgress.retriesRemaining <= 0) {
           const error = indexerError(IndexerErrorCode.IE009, err.message)
           this.logger.error(`Failed to query subgraph deployments worth indexing`, {
-            error,
+            err: error,
           })
           throw error
         }

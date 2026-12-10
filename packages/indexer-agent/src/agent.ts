@@ -244,7 +244,7 @@ export class Agent {
           this.logger.critical(
             `Failed to prepare indexer for ${network.specification.networkIdentifier}`,
             {
-              error: err.message,
+              err: err.message,
             },
           )
           process.exit(1)
@@ -272,7 +272,7 @@ export class Agent {
           }),
         {
           onError: error =>
-            logger.warn(`Failed to fetch current epoch`, { error }),
+            logger.warn(`Failed to fetch current epoch`, { err: error }),
         },
       )
 
@@ -288,7 +288,9 @@ export class Agent {
           }),
         {
           onError: error =>
-            logger.warn(`Failed to fetch max allocation duration`, { error }),
+            logger.warn(`Failed to fetch max allocation duration`, {
+              err: error,
+            }),
         },
       )
 
@@ -338,7 +340,7 @@ export class Agent {
         {
           onError: error =>
             logger.warn(`Failed to obtain indexing rules, trying again later`, {
-              error,
+              err: error,
             }),
         },
       )
@@ -416,7 +418,7 @@ export class Agent {
         onError: error =>
           logger.warn(
             `Failed to obtain network deployments, trying again later`,
-            { error },
+            { err: error },
           ),
       },
     )
@@ -467,7 +469,7 @@ export class Agent {
       {
         onError: error =>
           logger.warn(`Failed to evaluate deployments, trying again later`, {
-            error,
+            err: error,
           }),
       },
     )
