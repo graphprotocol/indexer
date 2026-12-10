@@ -16,7 +16,7 @@ module.exports = {
       },
       {
         selector:
-          "CallExpression[callee.property.name=/^(trace|debug|info|warn|warning|error|fatal|crit|critical)$/] > ObjectExpression > Property[key.name='error']",
+          "CallExpression[callee.property.name=/^(trace|debug|info|warn|warning|error|fatal|crit|critical)$/] > ObjectExpression > :matches(Property[key.name='error'], Property[key.value='error'])",
         message:
           'Log an error under the err key, not error: the logger prints the message and stack of an Error under err, but prints {} under error.',
       },
