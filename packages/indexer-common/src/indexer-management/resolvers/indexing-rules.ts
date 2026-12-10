@@ -104,7 +104,7 @@ export default {
     const [isValid, maxSuggestedLifetime] = await ensureAllocationLifetime(rule, network)
     if (!isValid) {
       throw Error(
-        `Allocation lifetime must be at most ${maxSuggestedLifetime} epochs, otherwise indexing rewards will be forefited.`,
+        `Allocation lifetime must be at most ${maxSuggestedLifetime} epochs, the longest an allocation can go without a POI before it can be closed as stale.`,
       )
     }
 

@@ -20,7 +20,10 @@ const buildManager = (
   }: { closedAt?: bigint; tokens?: bigint } = {},
 ): { manager: AllocationManager; getAllocation: jest.Mock } => {
   const getAllocation = jest.fn().mockResolvedValue({ closedAt, indexer, tokens })
-  const network = { contracts: { SubgraphService: { getAllocation } } }
+  const network = {
+    contracts: { SubgraphService: { getAllocation } },
+    specification: { indexerOptions: {} },
+  }
   const manager = new AllocationManager(
     logger,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,6 +32,8 @@ const buildManager = (
     {} as any,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     network as any,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    {} as any,
   )
   return { manager, getAllocation }
 }

@@ -4,6 +4,7 @@ import * as YAML from 'yaml'
 import {
   NetworkSpecification,
   IndexerOptions,
+  ProtocolSubgraphs,
   TransactionMonitoring,
 } from '../network-specification'
 
@@ -107,5 +108,41 @@ describe('Specificaiton parts parsing', () => {
       url: 'http://example.com',
       geoCoordinates: [60.16952, 24.93545], // Must be numbers
     })
+  })
+
+  test('Indexer Options accepts zero dips collection slippage', () => {
+    // 0 is a valid setting: tolerate no shortfall when collecting (strictest stop-loss).
+    const parsed = IndexerOptions.parse({
+      address: '0xdf9CAc44924C21a6c874ee3C727b1c9Ccd5b58cc',
+      mnemonic: 'any valid string can work',
+      url: 'http://example.com',
+      geoCoordinates: [60.16952, 24.93545],
+      dipsCollectionSlippage: 0,
+    })
+    expect(parsed.dipsCollectionSlippage).toBe(0)
+  })
+})
+
+describe('Optional subgraphs', () => {
+  const requiredSubgraphs = {
+    networkSubgraph: { url: 'http://graph-node.test/subgraphs/network' },
+    epochSubgraph: { url: 'http://graph-node.test/subgraphs/epoch' },
+  }
+
+  test('An indexing payments subgraph with neither a url nor a deployment is treated as unset', () => {
+    const parsed = ProtocolSubgraphs.parse({
+      ...requiredSubgraphs,
+      indexingPaymentsSubgraph: { url: undefined, deployment: undefined },
+    })
+    expect(parsed.indexingPaymentsSubgraph).toBeUndefined()
+  })
+
+  test('An indexing payments subgraph with a url is kept', () => {
+    const url = 'http://graph-node.test/subgraphs/indexing-payments'
+    const parsed = ProtocolSubgraphs.parse({
+      ...requiredSubgraphs,
+      indexingPaymentsSubgraph: { url, deployment: undefined },
+    })
+    expect(parsed.indexingPaymentsSubgraph).toEqual({ url, deployment: undefined })
   })
 })

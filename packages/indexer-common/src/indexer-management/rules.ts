@@ -68,13 +68,16 @@ export class RulesManager {
           network,
         )
         if (!isValid) {
-          logger.warn(`Invalid rule allocation lifetime. Indexing rewards at risk!`, {
-            maxLifetime: maxSuggestedLifetime,
-            ruleId: rule.id,
-            ruleIdentifier: rule.identifier,
-            ruleAllocationAmount: rule.allocationAmount,
-            ruleAllocationLifetime: rule.allocationLifetime,
-          })
+          logger.info(
+            `Rule allocation lifetime exceeds the POI staleness limit; POIs will be presented at the limit instead`,
+            {
+              maxLifetime: maxSuggestedLifetime,
+              ruleId: rule.id,
+              ruleIdentifier: rule.identifier,
+              ruleAllocationAmount: rule.allocationAmount,
+              ruleAllocationLifetime: rule.allocationLifetime,
+            },
+          )
         }
       }
     })
@@ -130,27 +133,24 @@ export const upsertIndexingRule = async (
   return updatedRule!
 }
 
-// Enforce max allocation lifetime for Horizon
-// This is to prevent indexing rewards from being automatically forefited due to a too long allocation lifetime
-// Previously this was not enforced onchain, but anyone could force close expired allocations
+// Reject a lifetime past the POI staleness limit up front: the agent caps it at the limit for
+// staked allocations anyway. 0-stake allocations are exempt, since the contract never closes
+// them as stale.
 export const ensureAllocationLifetime = async (
   rule: IndexingRuleAttributes | IndexingRuleCreationAttributes,
   network: Network,
 ): Promise<[boolean, number]> => {
   if (rule.allocationLifetime) {
     const maxAllocationDuration = await network.networkMonitor.maxAllocationDuration()
-    const isHorizon = await network.isHorizon.value()
 
-    if (isHorizon) {
-      // Don't enforce for altruistic allocations
-      if (
-        rule.allocationLifetime > maxAllocationDuration.horizon &&
-        (rule.allocationAmount === undefined ||
-          rule.allocationAmount === null ||
-          Number(rule.allocationAmount) > 0)
-      ) {
-        return [false, maxAllocationDuration.horizon]
-      }
+    // Don't enforce for altruistic allocations
+    if (
+      rule.allocationLifetime > maxAllocationDuration &&
+      (rule.allocationAmount === undefined ||
+        rule.allocationAmount === null ||
+        Number(rule.allocationAmount) > 0)
+    ) {
+      return [false, maxAllocationDuration]
     }
   }
 
