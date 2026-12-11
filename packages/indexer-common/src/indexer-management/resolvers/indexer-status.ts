@@ -159,7 +159,7 @@ export default {
 
         if (result.error) {
           logger.warning('Querying allocations failed', {
-            error: result.error,
+            err: result.error,
             lastId: lastId,
           })
           throw result.error

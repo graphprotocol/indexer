@@ -206,7 +206,7 @@ export class ActionManager {
               })
             } catch (error) {
               networkLogger.error('Failed to execute batch of approved actions', {
-                error,
+                err: error,
               })
             }
           }
@@ -356,7 +356,7 @@ export class ActionManager {
             { approvedActions: approvedAndDeployingActions },
           )
         } catch (error) {
-          logger.error('Failed to query approved actions for network', { error })
+          logger.error('Failed to query approved actions for network', { err: error })
           return []
         }
 

@@ -41,7 +41,7 @@ export class PendingRcaConsumer {
         decoded.push(proposal)
       } catch (error) {
         this.logger.warn(`Failed to decode ${status} RCA proposal ${row.id}, skipping`, {
-          error,
+          err: error,
         })
       }
     }

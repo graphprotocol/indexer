@@ -22,7 +22,7 @@ import gql from 'graphql-tag'
 import { PendingRcaProposal } from '../indexer-management/models/pending-rca-proposal'
 import { PendingRcaConsumer } from './pending-rca-consumer'
 import { DecodedRcaProposal } from './types'
-import { tryParseCustomError } from '../utils'
+import { errorMessage, tryParseCustomError } from '../utils'
 import { uniqueAllocationID, horizonAllocationIdProof } from '../allocations/keys'
 import { encodeStartServiceData, PaymentTypes } from '@graphprotocol/toolshed'
 import { AbiCoder, recoverAddress, Signer } from 'ethers'
@@ -498,7 +498,7 @@ export class DipsManager {
         } catch (error) {
           this.logger.error('Unexpected error processing proposal', {
             proposalId: proposal.id,
-            error,
+            err: error,
           })
         }
       },
@@ -839,10 +839,9 @@ export class DipsManager {
       await this.tryCollectAgreement(agreement, logger)
       logger.info('Final collection succeeded before cancel')
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err)
       logger.warn(
         'Final collection before cancel failed (likely outside the collection window); proceeding to cancel',
-        { deployment: agreement.subgraphDeploymentId, error: errorMsg },
+        { deployment: agreement.subgraphDeploymentId, err: errorMessage(err) },
       )
     }
 
@@ -876,8 +875,7 @@ export class DipsManager {
           txHash: receipt.hash,
         })
       } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : String(err)
-        logger.error('Failed to cancel agreement on-chain', { error: errorMsg })
+        logger.error('Failed to cancel agreement on-chain', { err: errorMessage(err) })
         return false
       }
     }
@@ -1000,7 +998,7 @@ export class DipsManager {
           this.collectionTracker.markAttempted(agreement.id, nowSeconds)
           logger.warn('Failed to collect agreement, will retry after throttle', {
             agreementId: agreement.id,
-            error: errorDetail,
+            err: errorDetail,
             deterministic: isDeterministic,
           })
         }
@@ -1191,7 +1189,7 @@ export class DipsManager {
           proposalId: proposal.id,
           payer: proposal.payer,
           signer,
-          error: error instanceof Error ? error.message : String(error),
+          err: error,
         },
       )
       return false
@@ -1213,7 +1211,7 @@ export class DipsManager {
     } catch (error) {
       this.logger.warn('Could not hash proposal to find its sender; retrying next tick', {
         proposalId: proposal.id,
-        error: error instanceof Error ? error.message : String(error),
+        err: error,
       })
       return null
     }
@@ -1225,7 +1223,7 @@ export class DipsManager {
         'Proposal signature recovers no sender; deploying once its offer appears',
         {
           proposalId: proposal.id,
-          error: error instanceof Error ? error.message : String(error),
+          err: error,
         },
       )
     }
@@ -1271,7 +1269,7 @@ export class DipsManager {
       this.logger.warn('Rejecting proposal: deterministic contract error', {
         proposalId: proposal.id,
         deployment: proposal.subgraphDeploymentId.ipfsHash,
-        error: parsedError,
+        err: errorMessage(parsedError),
         revertReason: callException.reason ?? null,
         revertData: callException.data ?? null,
         errorMessage: callException.message ?? null,
@@ -1282,7 +1280,7 @@ export class DipsManager {
     } else {
       this.logger.warn('Transient error accepting proposal, will retry', {
         proposalId: proposal.id,
-        error,
+        err: errorMessage(error),
       })
     }
   }

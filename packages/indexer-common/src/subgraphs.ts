@@ -484,7 +484,7 @@ export class SubgraphFreshnessChecker {
       this.logger.error(errorMsg, {
         query: print(updatedQuery),
         subgraph: this.subgraphName,
-        error: queryShapeError,
+        err: queryShapeError,
         subgraphQueryResult,
         endpoint: subgraph.endpoint,
       })

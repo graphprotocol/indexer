@@ -336,7 +336,7 @@ export class Operator {
         } else {
           this.logger.warn('Action not queued', {
             action,
-            error: actionResult.error,
+            err: actionResult.error,
           })
         }
         return []

@@ -123,6 +123,12 @@ function findFirstSelectionSet(node: any): SelectionSetNode | null {
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// The message of a thrown value. An ethers transaction error already repeats its
+// transaction in the message, so logging only this keeps those log lines short.
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 export function tryParseCustomError(error: unknown): string | unknown {
   try {
     const typedError = error as { code: string; data: string }

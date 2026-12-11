@@ -65,7 +65,7 @@ export class AgreementManagerRoles {
       this.logger.warn(
         'Could not read agreement manager roles from the indexing payments subgraph',
         {
-          error: error instanceof Error ? error.message : String(error),
+          err: error,
           usingLastKnownHolders:
             this.holders !== undefined &&
             Date.now() - this.lastReadAt <= MAX_HOLDERS_AGE_MS,

@@ -250,7 +250,7 @@ export const seedIndexingRules = async () => {
       autoRenewal: true,
     })
   } catch (e) {
-    logger.error('Failed to seed DB', { error: e })
+    logger.error('Failed to seed DB', { err: e })
     process.exit(1)
   }
 }
@@ -275,7 +275,7 @@ export const seedCostModels = async () => {
       model: 'default => 0.00025;',
     })
   } catch (e) {
-    logger.error('Failed to seed CostModel table', { error: e })
+    logger.error('Failed to seed CostModel table', { err: e })
     process.exit(1)
   }
 }
@@ -309,7 +309,7 @@ export const seedActions = async () => {
       protocolNetwork: 'eip155:421614',
     })
   } catch (e) {
-    logger.error('Failed to seed ', { error: e })
+    logger.error('Failed to seed ', { err: e })
     process.exit(1)
   }
 }

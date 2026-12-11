@@ -59,7 +59,7 @@ import {
 } from 'ethers'
 
 import pMap from 'p-map'
-import { tryParseCustomError } from '../utils'
+import { errorMessage, tryParseCustomError } from '../utils'
 
 export interface TransactionPreparationContext {
   activeAllocations: Allocation[]
@@ -287,7 +287,7 @@ export class AllocationManager {
       } catch (error) {
         const parsedError = tryParseCustomError(error)
         logger.error('Failed to execute subgraph service transaction', {
-          error: parsedError,
+          err: errorMessage(parsedError),
         })
         this.processActionResults(actionResults, preparedTransactions, {
           failureReason: `Failed to execute subgraph service transaction: ${
@@ -423,7 +423,7 @@ export class AllocationManager {
           )
         } catch (error) {
           this.logger.error('Failed to confirm batch transaction', {
-            error,
+            err: error,
           })
           return {
             actionID: action.id,
@@ -587,7 +587,7 @@ export class AllocationManager {
       }
     } catch (error) {
       logger.error(`Failed to prepare tx call data`, {
-        error,
+        err: error,
       })
       return {
         actionID: action.id,
@@ -1291,7 +1291,7 @@ export class AllocationManager {
       logger.error('Failed to populate resize transaction', {
         allocationID: params.allocationID,
         newAmount: params.newAmount.toString(),
-        error,
+        err: error,
       })
       throw indexerError(
         IndexerErrorCode.IE087,
