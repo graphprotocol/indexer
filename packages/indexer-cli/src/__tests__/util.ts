@@ -32,7 +32,6 @@ import {
   Logger,
   Metrics,
   parseGRT,
-  SubgraphDeploymentID,
 } from '@graphprotocol/common-ts'
 import cloneDeep from 'lodash.clonedeep'
 
@@ -170,7 +169,7 @@ export const connect = async () => {
   if (exitCode == 1) {
     console.error(stderr)
     console.log(stdout)
-    throw Error(`Setup failed: indexer rules or cost set command failed: ${command}`)
+    throw Error(`Setup failed: indexer connect command failed: ${command}`)
   }
 }
 
@@ -251,31 +250,6 @@ export const seedIndexingRules = async () => {
     })
   } catch (e) {
     logger.error('Failed to seed DB', { err: e })
-    process.exit(1)
-  }
-}
-
-export const seedCostModels = async () => {
-  logger = createLogger({
-    name: 'Seed IndexingRules',
-    async: false,
-    level: __LOG_LEVEL__,
-  })
-  try {
-    // Seed CostModel table
-    logger.debug('Seed CostModels')
-    await models.CostModel.create({
-      deployment: 'global',
-      model: 'default => 0.00025;',
-    })
-    await models.CostModel.create({
-      deployment: new SubgraphDeploymentID(
-        'QmZfeJYR86UARzp9HiXbURWunYgC9ywvPvoePNbuaATrEK',
-      ).toString(),
-      model: 'default => 0.00025;',
-    })
-  } catch (e) {
-    logger.error('Failed to seed CostModel table', { err: e })
     process.exit(1)
   }
 }

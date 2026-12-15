@@ -156,7 +156,6 @@ indexer actions approve            Approve actions
 indexer actions execute            Execute approved actions
 
 indexer provision                  Manage provisions (Horizon)
-indexer cost                       Manage cost models
 indexer disputes                   Monitor POI disputes
 ```
 

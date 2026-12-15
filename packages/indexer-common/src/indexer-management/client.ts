@@ -8,7 +8,6 @@ import { IndexerManagementModels, IndexingRuleCreationAttributes } from './model
 
 import actionResolvers from './resolvers/actions'
 import allocationResolvers from './resolvers/allocations'
-import costModelResolvers from './resolvers/cost-models'
 import indexingRuleResolvers from './resolvers/indexing-rules'
 import poiDisputeResolvers from './resolvers/poi-disputes'
 import statusResolvers from './resolvers/indexer-status'
@@ -409,17 +408,6 @@ const SCHEMA_SDL = gql`
     status: IndexerEndpoint!
   }
 
-  type CostModel {
-    deployment: String!
-    model: String
-    variables: String
-  }
-
-  input CostModelInput {
-    deployment: String!
-    model: String
-  }
-
   type Provision {
     id: String!
     dataService: String!
@@ -483,9 +471,6 @@ const SCHEMA_SDL = gql`
     indexerAllocations(protocolNetwork: String!): [IndexerAllocation]!
     indexerEndpoints(protocolNetwork: String): [IndexerEndpoints!]!
 
-    costModels(deployments: [String!]): [CostModel!]!
-    costModel(deployment: String!): CostModel
-
     dispute(identifier: POIDisputeIdentifier!): POIDispute
     disputes(
       status: String!
@@ -513,9 +498,6 @@ const SCHEMA_SDL = gql`
     setIndexingRule(rule: IndexingRuleInput!): IndexingRule!
     deleteIndexingRule(identifier: IndexingRuleIdentifier!): Boolean!
     deleteIndexingRules(identifiers: [IndexingRuleIdentifier!]!): Boolean!
-
-    setCostModel(costModel: CostModelInput!): CostModel!
-    deleteCostModels(deployments: [String!]!): Int!
 
     storeDisputes(disputes: [POIDisputeInput!]!): [POIDispute!]
     deleteDisputes(identifiers: [POIDisputeIdentifier!]!): Int!
@@ -604,7 +586,6 @@ export const createIndexerManagementClient = async (
   const resolvers = {
     ...indexingRuleResolvers,
     ...statusResolvers,
-    ...costModelResolvers,
     ...poiDisputeResolvers,
     ...allocationResolvers,
     ...actionResolvers,

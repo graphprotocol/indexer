@@ -38,10 +38,6 @@ Manage indexer configuration
   indexer provision thaw             Thaw stake from the indexer's provision
   indexer disputes                   Configure allocation POI monitoring
   indexer disputes get               Cross-check POIs submitted in the network
-  indexer cost                       Manage costing for subgraphs
-  indexer cost set model             Update a cost model
-  indexer cost delete                Remove one or many cost models
-  indexer cost get                   Get cost models for one or all subgraphs
   indexer connect                    Connect to indexer management API
   indexer allocations                Manage indexer allocations
   indexer allocations close          Close an allocation
@@ -173,7 +169,7 @@ $ graph indexer provision remove <thawRequestId>
 ## CLI tests
 
 The CLI tests execute the command externally and use a directory of reference files as the expected
-outputs. In order to create new reference files it is recommended to use the following steps. 
+outputs. In order to create new reference files it is recommended to use the following steps.
 
 - Install `strip-ansi` to strip ansi color codes from CLI command stdout and stderr output
   - `npm install --global strip-ansi-cli`

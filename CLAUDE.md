@@ -87,7 +87,6 @@ graph indexer [command]
 2. **Indexer CLI** - Management interface for:
    - Setting indexing rules
    - Managing allocations manually
-   - Configuring cost models
    - Monitoring disputes
    - Managing action queue
 
@@ -109,7 +108,6 @@ The indexer uses PostgreSQL to store:
 - Indexing rules
 - Allocation management state
 - Action queue
-- Cost models
 - POI dispute data
 - TAP receipts and RAVs (Receipt Aggregate Vouchers)
 
@@ -177,7 +175,6 @@ Core shared library providing:
   - Action queue management
   - Allocation lifecycle
   - Indexing rules
-  - Cost models
 - **Network**: Network subgraph queries and protocol interactions
 - **Graph Node**: Graph Node status and deployment management APIs
 - **Subgraphs**: Subgraph deployment utilities and helpers
@@ -197,7 +194,6 @@ Command-line interface providing commands for:
 - Indexing rules management (`graph indexer rules`)
 - Allocation management (`graph indexer allocations`)
 - Action queue operations (`graph indexer actions`)
-- Cost model configuration (`graph indexer cost`)
 - Provision management for Horizon (`graph indexer provision`)
 - Status monitoring (`graph indexer status`)
 - Disputes monitoring (`graph indexer disputes`)
