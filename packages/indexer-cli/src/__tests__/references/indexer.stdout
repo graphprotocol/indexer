@@ -18,10 +18,6 @@ Manage indexer configuration
   indexer provision                  Manage indexer's provision                                       
   indexer disputes get               Cross-check POIs submitted in the network                        
   indexer disputes                   Configure allocation POI monitoring                              
-  indexer cost set model             Update a cost model                                              
-  indexer cost get                   Get cost models and/or variables for one or all subgraphs        
-  indexer cost                       Manage costing for subgraphs                                     
-  indexer cost delete           Remove one or many cost models                                        
   indexer connect                    Connect to indexer management API                                
   indexer allocations resize         Resize allocation stake without closing (Horizon)                
   indexer allocations present-poi    Present POI and collect rewards without closing (Horizon)        

@@ -209,7 +209,6 @@ const setupEach = async () => {
 const teardownEach = async () => {
   // Clear out indexer management models
   await models.Action.truncate({ cascade: true })
-  await models.CostModel.truncate({ cascade: true })
   await models.IndexingRule.truncate({ cascade: true })
   await models.POIDispute.truncate({ cascade: true })
 }
