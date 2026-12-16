@@ -134,6 +134,9 @@ export async function fetchCollectableAgreements(
       indexer: indexerAddress.toLowerCase(),
       lastId,
     })
+    if (result.error) {
+      throw result.error
+    }
 
     if (!result.data?.indexingAgreements?.length) break
 
