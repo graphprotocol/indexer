@@ -97,4 +97,30 @@ describe('fetchCollectableAgreements', () => {
     expect(result).toHaveLength(1001)
     expect(mockQuery).toHaveBeenCalledTimes(2)
   })
+
+  test('throws when the subgraph query returns an error', async () => {
+    const error = new Error('indexing-payments subgraph query failed')
+    mockQuery.mockResolvedValueOnce({ error })
+
+    await expect(
+      fetchCollectableAgreements(mockNetworkSubgraph, INDEXER_ADDRESS),
+    ).rejects.toBe(error)
+  })
+
+  test('throws when a later page returns an error instead of returning a partial list', async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => ({
+      id: `0x${i.toString(16).padStart(32, '0')}`,
+      subgraphDeploymentId: '0xbbbb',
+      state: 'Accepted',
+    }))
+    const error = new Error('indexing-payments subgraph query failed')
+    mockQuery
+      .mockResolvedValueOnce({ data: { indexingAgreements: page1 } })
+      .mockResolvedValueOnce({ error })
+
+    await expect(
+      fetchCollectableAgreements(mockNetworkSubgraph, INDEXER_ADDRESS),
+    ).rejects.toBe(error)
+    expect(mockQuery).toHaveBeenCalledTimes(2)
+  })
 })
