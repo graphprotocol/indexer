@@ -1,4 +1,5 @@
 import { createLogger, Logger } from '@graphprotocol/common-ts'
+import { CombinedError } from '@urql/core'
 import { OfferVerifier } from '../offer-verifier'
 import { SubgraphClient } from '../../subgraph-client'
 
@@ -17,7 +18,7 @@ beforeAll(() => {
 })
 
 function mockSubgraph(
-  result: { data?: unknown; errors?: unknown } | Error,
+  result: { data?: unknown; error?: CombinedError } | Error,
 ): SubgraphClient {
   if (result instanceof Error) {
     return {
@@ -68,12 +69,21 @@ describe('OfferVerifier', () => {
   })
 
   test('returns unavailable on GraphQL errors', async () => {
+    // SubgraphClient.query returns GraphQL errors as `{ error: CombinedError }`
     const subgraph = mockSubgraph({
-      errors: [{ message: 'subgraph not synced' }],
+      error: new CombinedError({
+        graphQLErrors: [{ message: 'subgraph not synced' }],
+      }),
     })
+    const warn = jest.spyOn(logger, 'warn')
     const v = new OfferVerifier(subgraph, logger)
     const result = await v.checkOffer(TEST_ID, TEST_HASH)
     expect(result.status).toBe('unavailable')
+    expect(warn).toHaveBeenCalledWith(
+      'Offer pre-flight: subgraph returned GraphQL errors',
+      expect.objectContaining({ agreementId: TEST_ID }),
+    )
+    warn.mockRestore()
   })
 
   test('returns unavailable on network error', async () => {

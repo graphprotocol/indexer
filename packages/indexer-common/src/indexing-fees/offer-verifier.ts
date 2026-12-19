@@ -1,6 +1,6 @@
 import gql from 'graphql-tag'
 import { Logger } from '@graphprotocol/common-ts'
-import { SubgraphClient } from '../subgraph-client'
+import { QueryResult, SubgraphClient } from '../subgraph-client'
 
 export type OfferCheckResult =
   | { status: 'present'; offerHash: string }
@@ -33,7 +33,7 @@ export class OfferVerifier {
   ) {}
 
   async checkOffer(agreementId: string, expectedHash: string): Promise<OfferCheckResult> {
-    let result: { data?: { offer: { offerHash: string } | null }; errors?: unknown }
+    let result: QueryResult<{ offer: { offerHash: string } | null }>
     try {
       result = await this.subgraph.query(OFFER_QUERY, { id: agreementId })
     } catch (err) {
@@ -44,10 +44,10 @@ export class OfferVerifier {
       return { status: 'unavailable' }
     }
 
-    if (result.errors) {
+    if (result.error) {
       this.logger.warn('Offer pre-flight: subgraph returned GraphQL errors', {
         agreementId,
-        errors: result.errors,
+        err: result.error,
       })
       return { status: 'unavailable' }
     }
