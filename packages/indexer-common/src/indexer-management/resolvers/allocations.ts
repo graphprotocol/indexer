@@ -918,9 +918,9 @@ export default {
       protocolNetwork,
     }: {
       allocation: string
-      poi: string | undefined
-      blockNumber: string | undefined
-      publicPOI: string | undefined
+      poi: string | null | undefined
+      blockNumber: number | null | undefined
+      publicPOI: string | null | undefined
       force: boolean
       protocolNetwork: string
     },
@@ -949,9 +949,9 @@ export default {
       logger.debug('Resolving POI')
       const poiData = await networkMonitor.resolvePOI(
         allocationData,
-        poi,
-        publicPOI,
-        blockNumber === null ? undefined : Number(blockNumber),
+        poi ?? undefined,
+        publicPOI ?? undefined,
+        blockNumber ?? undefined,
         force,
       )
       logger.debug('POI resolved', {
@@ -1031,9 +1031,9 @@ export default {
       protocolNetwork,
     }: {
       allocation: string
-      poi: string | undefined
-      blockNumber: string | undefined
-      publicPOI: string | undefined
+      poi: string | null | undefined
+      blockNumber: number | null | undefined
+      publicPOI: string | null | undefined
       force: boolean
       protocolNetwork: string
     },
@@ -1068,9 +1068,9 @@ export default {
       logger.debug('Resolving POI')
       const poiData = await networkMonitor.resolvePOI(
         allocationData,
-        poi,
-        publicPOI,
-        blockNumber === undefined ? undefined : Number(blockNumber),
+        poi ?? undefined,
+        publicPOI ?? undefined,
+        blockNumber ?? undefined,
         force,
       )
       logger.debug('POI resolved', {
