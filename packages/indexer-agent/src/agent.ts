@@ -585,7 +585,7 @@ export class Agent {
       networkDeploymentAllocationDecisions,
       recentlyClosedAllocations,
       disputableAllocations,
-    }).pipe(
+    }).tryMap(
       async ({
         maxAllocationDuration,
         activeDeployments,
@@ -728,6 +728,14 @@ export class Agent {
             await operator.dipsManager.collectAgreementPayments()
           }
         })
+      },
+      {
+        // Not `pipe`, which never runs again once a pass throws
+        onError: err =>
+          logger.warn(
+            `Failed to reconcile with the network, trying again later`,
+            { err },
+          ),
       },
     )
   }
