@@ -59,28 +59,38 @@ export class RulesManager {
       },
     )
 
-    join({ rules }).pipe(async ({ rules }) => {
-      logger.info(`Indexing rules found, evaluating allocation lifetime`)
-      for (const rule of rules) {
-        const network = extractNetwork(rule.protocolNetwork, this.multiNetworks)
-        const [isValid, maxSuggestedLifetime] = await ensureAllocationLifetime(
-          rule,
-          network,
-        )
-        if (!isValid) {
-          logger.info(
-            `Rule allocation lifetime exceeds the POI staleness limit; POIs will be presented at the limit instead`,
-            {
-              maxLifetime: maxSuggestedLifetime,
-              ruleId: rule.id,
-              ruleIdentifier: rule.identifier,
-              ruleAllocationAmount: rule.allocationAmount,
-              ruleAllocationLifetime: rule.allocationLifetime,
-            },
+    join({ rules }).tryMap(
+      async ({ rules }) => {
+        logger.info(`Indexing rules found, evaluating allocation lifetime`)
+        for (const rule of rules) {
+          const network = extractNetwork(rule.protocolNetwork, this.multiNetworks)
+          const [isValid, maxSuggestedLifetime] = await ensureAllocationLifetime(
+            rule,
+            network,
           )
+          if (!isValid) {
+            logger.info(
+              `Rule allocation lifetime exceeds the POI staleness limit; POIs will be presented at the limit instead`,
+              {
+                maxLifetime: maxSuggestedLifetime,
+                ruleId: rule.id,
+                ruleIdentifier: rule.identifier,
+                ruleAllocationAmount: rule.allocationAmount,
+                ruleAllocationLifetime: rule.allocationLifetime,
+              },
+            )
+          }
         }
-      }
-    })
+      },
+      {
+        // Not `pipe`, which never runs again once an evaluation throws
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        onError: (err: any) =>
+          logger.warn('Failed to evaluate allocation lifetime of indexing rules', {
+            err,
+          }),
+      },
+    )
   }
 }
 

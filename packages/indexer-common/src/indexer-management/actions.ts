@@ -23,7 +23,7 @@ import {
 } from '@graphprotocol/indexer-common'
 
 import { Order, Transaction } from 'sequelize'
-import { Eventual, join, Logger } from '@graphprotocol/common-ts'
+import { Logger } from '@graphprotocol/common-ts'
 import groupBy from 'lodash.groupby'
 import { PendingRcaProposal } from './models/pending-rca-proposal'
 
@@ -128,91 +128,95 @@ export class ActionManager {
 
   async monitorQueue(): Promise<void> {
     const logger = this.logger.child({ component: 'QueueMonitor' })
-    const approvedActions: Eventual<Action[]> = sequentialTimerMap(
+
+    // Evaluate the queue on every pass, not only when the approved actions change. The same
+    // actions have to be looked at again after a failed pass, once the network resumes or
+    // when an affected allocation starts expiring.
+    sequentialTimerMap(
       {
         logger,
         milliseconds: 30_000,
       },
       async () => {
         logger.trace('Fetching approved actions')
-        let actions: Action[] = []
-        try {
-          actions = await ActionManager.fetchActions(this.models, null, {
-            status: [ActionStatus.APPROVED, ActionStatus.DEPLOYING],
-          })
-          logger.trace(`Fetched ${actions.length} approved actions`)
-        } catch (err) {
-          logger.warn('Failed to fetch approved actions from queue', { err })
-        }
+        const approvedActions = await ActionManager.fetchActions(this.models, null, {
+          status: [ActionStatus.APPROVED, ActionStatus.DEPLOYING],
+        })
+        logger.trace(`Fetched ${approvedActions.length} approved actions`)
 
-        return actions
+        if (approvedActions.length > 0) {
+          await this.evaluateApprovedActions(approvedActions, logger)
+        }
       },
       {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         onError: (err: any) =>
-          logger.warn('Failed to fetch approved actions from queue', { err }),
+          logger.warn('Failed to process approved actions, trying again later', { err }),
       },
     )
+  }
 
-    join({ approvedActions }).pipe(async ({ approvedActions }) => {
-      logger.debug('Approved actions found, evaluating batch')
-      const approvedActionsByNetwork: NetworkMapped<Action[]> = groupBy(
-        approvedActions,
-        (action: Action) => action.protocolNetwork,
-      )
+  private async evaluateApprovedActions(
+    approvedActions: Action[],
+    logger: Logger,
+  ): Promise<void> {
+    logger.debug('Approved actions found, evaluating batch')
+    const approvedActionsByNetwork: NetworkMapped<Action[]> = groupBy(
+      approvedActions,
+      (action: Action) => action.protocolNetwork,
+    )
 
-      await this.multiNetworks.mapNetworkMapped(
-        approvedActionsByNetwork,
-        async (network: Network, approvedActions: Action[]) => {
-          const networkLogger = logger.child({
+    await this.multiNetworks.mapNetworkMapped(
+      approvedActionsByNetwork,
+      async (network: Network, approvedActions: Action[]) => {
+        const networkLogger = logger.child({
+          protocolNetwork: network.specification.networkIdentifier,
+          indexer: network.specification.indexerOptions.address,
+          operator: network.transactionManager.wallet.address,
+        })
+
+        if (await this.batchReady(approvedActions, network, networkLogger)) {
+          const paused = await network.paused.value()
+          const isOperator = await network.isOperator.value()
+          networkLogger.debug('Batch ready, preparing to execute', {
+            paused,
+            isOperator,
             protocolNetwork: network.specification.networkIdentifier,
-            indexer: network.specification.indexerOptions.address,
-            operator: network.transactionManager.wallet.address,
+          })
+          // Do nothing else if the network is paused
+          if (paused) {
+            networkLogger.info(
+              `The network is currently paused, not doing anything until it resumes`,
+            )
+            return
+          }
+
+          // Do nothing if we're not authorized as an operator for the indexer
+          if (!isOperator) {
+            networkLogger.error(`Not authorized as an operator for the indexer`, {
+              err: indexerError(IndexerErrorCode.IE034),
+            })
+            return
+          }
+
+          networkLogger.info('Executing batch of approved actions', {
+            actions: approvedActions,
+            note: 'If actions were approved very recently they may be missing from this batch',
           })
 
-          if (await this.batchReady(approvedActions, network, networkLogger)) {
-            const paused = await network.paused.value()
-            const isOperator = await network.isOperator.value()
-            networkLogger.debug('Batch ready, preparing to execute', {
-              paused,
-              isOperator,
-              protocolNetwork: network.specification.networkIdentifier,
+          try {
+            const attemptedActions = await this.executeApprovedActions(network)
+            networkLogger.trace('Attempted to execute all approved actions', {
+              actions: attemptedActions,
             })
-            // Do nothing else if the network is paused
-            if (paused) {
-              networkLogger.info(
-                `The network is currently paused, not doing anything until it resumes`,
-              )
-              return
-            }
-
-            // Do nothing if we're not authorized as an operator for the indexer
-            if (!isOperator) {
-              networkLogger.error(`Not authorized as an operator for the indexer`, {
-                err: indexerError(IndexerErrorCode.IE034),
-              })
-              return
-            }
-
-            networkLogger.info('Executing batch of approved actions', {
-              actions: approvedActions,
-              note: 'If actions were approved very recently they may be missing from this batch',
+          } catch (error) {
+            networkLogger.error('Failed to execute batch of approved actions', {
+              err: error,
             })
-
-            try {
-              const attemptedActions = await this.executeApprovedActions(network)
-              networkLogger.trace('Attempted to execute all approved actions', {
-                actions: attemptedActions,
-              })
-            } catch (error) {
-              networkLogger.error('Failed to execute batch of approved actions', {
-                err: error,
-              })
-            }
           }
-        },
-      )
-    })
+        }
+      },
+    )
   }
 
   /**
