@@ -193,137 +193,145 @@ export class GraphTallyCollector {
   }
 
   startRAVProcessing() {
-    const notifyAndMapEligible = (signedRavs: ValidRavs) => {
-      const logger = this.logger.child({ function: 'startRAVProcessingV2()' })
-
-      // Set every pass, including to 0, so the gauges decay once deferrals clear
-      this.metrics.ravsBelowThreshold.set(signedRavs.belowThreshold.length)
-      this.metrics.ravsBelowThresholdValueGRT.set(
-        parseFloat(formatGRT(signedRavs.belowThresholdRemaining)),
-      )
-
-      if (signedRavs.belowThreshold.length > 0) {
-        const totalValueGRT = formatGRT(
-          signedRavs.belowThreshold.reduce(
-            (total, signedRav) => total + BigInt(signedRav.rav.rav.valueAggregate),
-            0n,
-          ),
-        )
-        logger.info(`[TAPv2] Query RAVs below the redemption threshold`, {
-          hint: 'If you would like to redeem RAVs like this, reduce the voucher redemption threshold',
-          ravRedemptionThreshold: formatGRT(this.ravRedemptionThreshold),
-          belowThresholdCount: signedRavs.belowThreshold.length,
-          totalValueGRT,
-          // What is still collectible on those RAVs, once already collected tokens are
-          // subtracted. This, not totalValueGRT, is the revenue being left on the table.
-          remainingValueGRT: formatGRT(signedRavs.belowThresholdRemaining),
-          allocations: signedRavs.belowThreshold.map((signedRav) =>
-            collectionIdToAllocationId(signedRav.rav.rav.collectionId),
-          ),
-        })
-      }
-
-      if (signedRavs.eligible.length > 0) {
-        const totalValueGRT = formatGRT(
-          signedRavs.eligible.reduce(
-            (total, signedRav) => total + BigInt(signedRav.rav.rav.valueAggregate),
-            0n,
-          ),
-        )
-        logger.info(`[TAPv2] Query RAVs eligible for redemption`, {
-          ravRedemptionThreshold: formatGRT(this.ravRedemptionThreshold),
-          eligibleCount: signedRavs.eligible.length,
-          totalValueGRT,
-          allocations: signedRavs.eligible.map((signedRav) =>
-            collectionIdToAllocationId(signedRav.rav.rav.collectionId),
-          ),
-        })
-      }
-      return signedRavs.eligible
-    }
-
-    const pendingRAVs = this.getPendingRAVs()
-    const signedRAVs = this.getSignedRAVsEventual(pendingRAVs)
-    const eligibleRAVs = signedRAVs
-      .map(notifyAndMapEligible)
-      .filter((signedRavs) => signedRavs.length > 0)
-    eligibleRAVs.pipe(async (ravs) => await this.submitRAVs(ravs))
-  }
-
-  private getPendingRAVs(): Eventual<RavWithAllocation[]> {
-    return sequentialTimerMap(
+    // Every pass runs from start to finish, even if nothing changed since the last one.
+    // An Eventual chain would skip equal values, so a RAV that could not be redeemed
+    // would not be tried again, and it stops for good once a step after the first throws.
+    sequentialTimerMap(
       {
         logger: this.logger,
         milliseconds: this.ravCheckIntervalMs,
       },
-      async () => {
-        let ravs = await this.pendingRAVs()
-        if (ravs.length === 0) {
-          this.logger.info(`[TAPv2] No pending RAVs to process`)
-          return []
-        }
-        this.logger.trace(`[TAPv2] Unfiltered pending RAVs to process`, {
-          count: ravs.length,
-          ravs: ravs.map((r) => ({
-            collectionId: r.collectionId,
-            payer: r.payer,
-            valueAggregate: r.valueAggregate,
-            dataService: r.dataService,
-          })),
-        })
-        if (ravs.length > 0) {
-          ravs = await this.filterAndUpdateRavs(ravs)
-        }
-        this.logger.trace(`[TAPv2] Filtered pending RAVs to process`, {
-          count: ravs.length,
-          ravs: ravs.map((r) => ({
-            collectionId: r.collectionId,
-            payer: r.payer,
-            valueAggregate: r.valueAggregate,
-            dataService: r.dataService,
-          })),
-        })
-        const allocations: Allocation[] = await this.getAllocationsfromAllocationIds(ravs)
-        this.logger.info(`[TAPv2] Retrieved allocations for pending RAVs`, {
-          ravs: ravs.length,
-          allocations: allocations.length,
-        })
-        this.logger.trace(`[TAPv2] RAW DATA`, { ravs, allocations })
-
-        // Create an object for O(1) allocation lookups instead of O(n) Array.find()
-        // This optimizes performance from O(n²) to O(n) for large datasets
-        const allocationMap: { [key: string]: Allocation } = {}
-        for (let i = 0; i < allocations.length; i++) {
-          const allocation = allocations[i]
-          allocationMap[allocation.id.toLowerCase()] = allocation
-        }
-
-        const pendingRAVsToProcess: RavWithAllocation[] = []
-        for (let i = 0; i < ravs.length; i++) {
-          const rav = ravs[i]
-          const signedRav = rav.getSignedRAV()
-          const allocationId = toAddress(
-            collectionIdToAllocationId(signedRav.rav.collectionId),
-          ).toLowerCase()
-          const allocation = allocationMap[allocationId] // O(1) lookup
-          if (allocation !== undefined) {
-            pendingRAVsToProcess.push({
-              rav: signedRav,
-              allocation: allocation,
-              payer: rav.payer,
-            })
-          }
-        }
-        this.logger.trace(`[TAPv2] Pending RAVs to process`, {
-          pendingRAVsToProcess: pendingRAVsToProcess.length,
-        })
-        return pendingRAVsToProcess
-      },
+      async () => await this.processPendingRAVs(),
       {
         onError: (err) =>
-          this.logger.error(`[TAPv2] Failed to query pending RAVs`, { err }),
+          this.logger.error(`[TAPv2] Failed to process pending RAVs`, { err }),
       },
     )
+  }
+
+  private async processPendingRAVs(): Promise<void> {
+    const signedRavs = await this.getSignedRAVs(await this.getPendingRAVs())
+    this.reportSignedRAVs(signedRavs)
+    if (signedRavs.eligible.length > 0) {
+      await this.submitRAVs(signedRavs.eligible)
+    }
+  }
+
+  private reportSignedRAVs(signedRavs: ValidRavs) {
+    const logger = this.logger.child({ function: 'startRAVProcessingV2()' })
+
+    // Set every pass, including to 0, so the gauges decay once deferrals clear
+    this.metrics.ravsBelowThreshold.set(signedRavs.belowThreshold.length)
+    this.metrics.ravsBelowThresholdValueGRT.set(
+      parseFloat(formatGRT(signedRavs.belowThresholdRemaining)),
+    )
+
+    if (signedRavs.belowThreshold.length > 0) {
+      const totalValueGRT = formatGRT(
+        signedRavs.belowThreshold.reduce(
+          (total, signedRav) => total + BigInt(signedRav.rav.rav.valueAggregate),
+          0n,
+        ),
+      )
+      logger.info(`[TAPv2] Query RAVs below the redemption threshold`, {
+        hint: 'If you would like to redeem RAVs like this, reduce the voucher redemption threshold',
+        ravRedemptionThreshold: formatGRT(this.ravRedemptionThreshold),
+        belowThresholdCount: signedRavs.belowThreshold.length,
+        totalValueGRT,
+        // What is still collectible on those RAVs, once already collected tokens are
+        // subtracted. This, not totalValueGRT, is the revenue being left on the table.
+        remainingValueGRT: formatGRT(signedRavs.belowThresholdRemaining),
+        allocations: signedRavs.belowThreshold.map((signedRav) =>
+          collectionIdToAllocationId(signedRav.rav.rav.collectionId),
+        ),
+      })
+    }
+
+    if (signedRavs.eligible.length > 0) {
+      const totalValueGRT = formatGRT(
+        signedRavs.eligible.reduce(
+          (total, signedRav) => total + BigInt(signedRav.rav.rav.valueAggregate),
+          0n,
+        ),
+      )
+      logger.info(`[TAPv2] Query RAVs eligible for redemption`, {
+        ravRedemptionThreshold: formatGRT(this.ravRedemptionThreshold),
+        eligibleCount: signedRavs.eligible.length,
+        totalValueGRT,
+        allocations: signedRavs.eligible.map((signedRav) =>
+          collectionIdToAllocationId(signedRav.rav.rav.collectionId),
+        ),
+      })
+    }
+  }
+
+  private async getPendingRAVs(): Promise<RavWithAllocation[]> {
+    let ravs = await this.pendingRAVs()
+    if (ravs.length === 0) {
+      this.logger.info(`[TAPv2] No pending RAVs to process`)
+      return []
+    }
+    this.logger.trace(`[TAPv2] Unfiltered pending RAVs to process`, {
+      count: ravs.length,
+      ravs: ravs.map((r) => ({
+        collectionId: r.collectionId,
+        payer: r.payer,
+        valueAggregate: r.valueAggregate,
+        dataService: r.dataService,
+      })),
+    })
+    if (ravs.length > 0) {
+      ravs = await this.filterAndUpdateRavs(ravs)
+    }
+    this.logger.trace(`[TAPv2] Filtered pending RAVs to process`, {
+      count: ravs.length,
+      ravs: ravs.map((r) => ({
+        collectionId: r.collectionId,
+        payer: r.payer,
+        valueAggregate: r.valueAggregate,
+        dataService: r.dataService,
+      })),
+    })
+    const allocations: Allocation[] = await this.getAllocationsfromAllocationIds(ravs)
+    this.logger.info(`[TAPv2] Retrieved allocations for pending RAVs`, {
+      ravs: ravs.length,
+      allocations: allocations.length,
+    })
+    this.logger.trace(`[TAPv2] RAW DATA`, { ravs, allocations })
+
+    // Create an object for O(1) allocation lookups instead of O(n) Array.find()
+    // This optimizes performance from O(n²) to O(n) for large datasets
+    const allocationMap: { [key: string]: Allocation } = {}
+    for (let i = 0; i < allocations.length; i++) {
+      const allocation = allocations[i]
+      allocationMap[allocation.id.toLowerCase()] = allocation
+    }
+
+    const pendingRAVsToProcess: RavWithAllocation[] = []
+    for (let i = 0; i < ravs.length; i++) {
+      const rav = ravs[i]
+      // Collected already. If the subgraph disagrees once it has indexed the block,
+      // filterAndUpdateRavs() clears the stamp and the RAV is back in the next pass.
+      if (rav.redeemedAt) {
+        continue
+      }
+      const signedRav = rav.getSignedRAV()
+      const allocationId = toAddress(
+        collectionIdToAllocationId(signedRav.rav.collectionId),
+      ).toLowerCase()
+      const allocation = allocationMap[allocationId] // O(1) lookup
+      if (allocation !== undefined) {
+        pendingRAVsToProcess.push({
+          rav: signedRav,
+          allocation: allocation,
+          payer: rav.payer,
+        })
+      }
+    }
+    this.logger.trace(`[TAPv2] Pending RAVs to process`, {
+      pendingRAVsToProcess: pendingRAVsToProcess.length,
+    })
+    return pendingRAVsToProcess
   }
 
   private async getAllocationsfromAllocationIds(
@@ -412,72 +420,62 @@ export class GraphTallyCollector {
     return returnedAllocations.map((x) => parseGraphQLAllocation(x, this.protocolNetwork))
   }
 
-  private getSignedRAVsEventual(
-    pendingRAVs: Eventual<RavWithAllocation[]>,
-  ): Eventual<ValidRavs> {
-    return pendingRAVs.tryMap(
-      async (pendingRAVs) => {
-        const escrowAccounts = await getEscrowAccounts(
-          this.logger,
-          this.networkSubgraph,
-          this.indexerAddress,
-          this.contracts.GraphTallyCollector.target.toString(),
+  private async getSignedRAVs(pendingRAVs: RavWithAllocation[]): Promise<ValidRavs> {
+    const escrowAccounts = await getEscrowAccounts(
+      this.logger,
+      this.networkSubgraph,
+      this.indexerAddress,
+      this.contracts.GraphTallyCollector.target.toString(),
+    )
+    return await pReduce(
+      pendingRAVs,
+      async (results, rav) => {
+        const tokensCollected = escrowAccounts.getTokensCollectedForReceiver(
+          rav.payer,
+          rav.rav.rav.collectionId,
         )
-        return await pReduce(
-          pendingRAVs,
-          async (results, rav) => {
-            const tokensCollected = escrowAccounts.getTokensCollectedForReceiver(
-              rav.payer,
-              rav.rav.rav.collectionId,
-            )
-            const belowThreshold =
-              BigInt(rav.rav.rav.valueAggregate) - tokensCollected <
-              this.ravRedemptionThreshold
-            this.logger.trace('[TAPv2] RAVs threshold filtering', {
+        const belowThreshold =
+          BigInt(rav.rav.rav.valueAggregate) - tokensCollected <
+          this.ravRedemptionThreshold
+        this.logger.trace('[TAPv2] RAVs threshold filtering', {
+          collectionId: rav.rav.rav.collectionId,
+          valueAggregate: formatGRT(rav.rav.rav.valueAggregate),
+          tokensCollected: formatGRT(tokensCollected),
+          threshold: formatGRT(this.ravRedemptionThreshold),
+          belowThreshold,
+        })
+        if (belowThreshold) {
+          results.belowThreshold.push(rav)
+          results.belowThresholdRemaining +=
+            BigInt(rav.rav.rav.valueAggregate) - tokensCollected
+          return results
+        }
+
+        // For active allocations, also check cooldown
+        const allocationId = collectionIdToAllocationId(rav.rav.rav.collectionId)
+        const isActive = await this.isActiveAllocation(allocationId)
+        if (isActive && !this.isCooldownExpired(rav.rav.rav.collectionId)) {
+          this.logger.trace(
+            '[TAPv2] Skipping active allocation RAV: cooldown not expired',
+            {
               collectionId: rav.rav.rav.collectionId,
-              valueAggregate: formatGRT(rav.rav.rav.valueAggregate),
-              tokensCollected: formatGRT(tokensCollected),
-              threshold: formatGRT(this.ravRedemptionThreshold),
-              belowThreshold,
-            })
-            if (belowThreshold) {
-              results.belowThreshold.push(rav)
-              results.belowThresholdRemaining +=
-                BigInt(rav.rav.rav.valueAggregate) - tokensCollected
-              return results
-            }
+              lastCollectedAt: this.lastCollectedAt.get(
+                rav.rav.rav.collectionId.toLowerCase(),
+              ),
+              ravCollectionInterval: this.ravCollectionInterval,
+            },
+          )
+          results.belowThreshold.push(rav)
+          return results
+        }
 
-            // For active allocations, also check cooldown
-            const allocationId = collectionIdToAllocationId(rav.rav.rav.collectionId)
-            const isActive = await this.isActiveAllocation(allocationId)
-            if (isActive && !this.isCooldownExpired(rav.rav.rav.collectionId)) {
-              this.logger.trace(
-                '[TAPv2] Skipping active allocation RAV: cooldown not expired',
-                {
-                  collectionId: rav.rav.rav.collectionId,
-                  lastCollectedAt: this.lastCollectedAt.get(
-                    rav.rav.rav.collectionId.toLowerCase(),
-                  ),
-                  ravCollectionInterval: this.ravCollectionInterval,
-                },
-              )
-              results.belowThreshold.push(rav)
-              return results
-            }
-
-            results.eligible.push(rav)
-            return results
-          },
-          {
-            belowThreshold: <RavWithAllocation[]>[],
-            eligible: <RavWithAllocation[]>[],
-            belowThresholdRemaining: 0n,
-          },
-        )
+        results.eligible.push(rav)
+        return results
       },
       {
-        onError: (err) =>
-          this.logger.error(`[TAPv2] Failed to reduce to signed RAVs`, { err }),
+        belowThreshold: <RavWithAllocation[]>[],
+        eligible: <RavWithAllocation[]>[],
+        belowThresholdRemaining: 0n,
       },
     )
   }
